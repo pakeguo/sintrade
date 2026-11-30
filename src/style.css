@@ -762,3 +762,25 @@ table.chain { width: 100%; border-collapse: collapse; }
 .ac-fq { font-size: 11px; margin: -2px 0 4px; }
 .lv.mkt .p { color: var(--accent); font-weight: 700; }
 .td-mk { color: var(--accent); font-size: 10px; margin: 0 3px; }
+
+/* ── 總覽：桌機版填滿整個畫面，卡片內容也撐滿卡片（只作用在總覽，帳務頁也用 .ov） ── */
+@media (min-width: 1401px) {
+  .page-overview .ov { height: calc(100vh - 55px); box-sizing: border-box; display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .page-overview .ov-top, .page-overview .ov-row.two, .page-overview .ov-six { min-height: 0; }
+  /* 六張小卡：標題以外的內容平均分散到整張卡的高度 */
+  .page-overview .ov-six .ov-card { min-height: 0; justify-content: space-between; padding: clamp(8px, 1.1vh, 12px) clamp(12px, 1vw, 16px); }
+  .page-overview .ov-six .ov-card > .ct { margin-bottom: 0; }
+  .page-overview .ov-card .cm { font-size: clamp(22px, 3vh, 32px); }
+  .page-overview .ov-six .kv2, .page-overview .ov-six .sub2 { font-size: clamp(12px, 1.5vh, 14px); }
+  .page-overview .ov-six .kpis b { font-size: clamp(16px, 1.9vh, 21px); }
+  .page-overview .ov-six .kpis b.accent { font-size: clamp(18px, 2.2vh, 24px); }
+  .page-overview .ov-six .ov-card > .pcbar { flex: none; }      /* 漲跌家數條：.pcbar 預設 flex:1，在直向卡片裡會被撐高 */
+  .page-overview #ov-opt .kpis { flex: 1 1 auto; align-content: space-evenly; }
+  .page-overview .ov-six .pos-wrap { flex: 1 1 0; }
+  .page-overview .ov-six .pos-wrap table { height: 100%; }
+  /* 下排：權值股表格的列平均撐滿、熱力圖撐滿卡片 */
+  .page-overview .ov-row.two > .card { display: flex; flex-direction: column; min-height: 0; }
+  .page-overview #ov-heavy table.hv { flex: 1 1 0; height: 100%; }
+  .page-overview #ov-heavy .hv td { font-size: clamp(13px, 1.6vh, 15px); }
+  .page-overview .heat { flex: 1 1 0; height: auto; min-height: 0; }
+}
