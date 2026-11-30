@@ -9,7 +9,7 @@
 //   右：盤中走勢（09:00–13:30）｜大單統計＋累計淨買｜分價明細｜逐筆成交
 import {
   ColorType, createChart, HistogramSeries, LineSeries, LineStyle,
-  type IChartApi, type ISeriesApi, type UTCTimestamp,
+  type IChartApi, type IPriceLine, type ISeriesApi, type UTCTimestamp,
 } from 'lightweight-charts';
 import { account } from '../core/account';
 import { catalog } from '../core/catalog';
@@ -461,7 +461,7 @@ function renderOrders() {
 let ichart: IChartApi | null = null;
 let pxLine: ISeriesApi<'Line'> | null = null, vwLine: ISeriesApi<'Line'> | null = null, axisLine: ISeriesApi<'Line'> | null = null;
 let ivol: ISeriesApi<'Histogram'> | null = null;
-let refSet = false;
+let refLine: IPriceLine | null = null;   // 參考價線：只建一條，換股票時改價格（不可每次新建，會累積，pitfalls #32）
 let itools: ReturnType<typeof attachIntradayTools> | null = null;
 let dayBars: Bar[] = [];
 let pv = 0, vv = 0;
@@ -489,7 +489,8 @@ const fit = (ch: IChartApi | null, id: string) => requestAnimationFrame(() => re
 
 function initCharts() {
   ichart = createChart(document.getElementById('td-ichart')!, { ...base(), ...INTRADAY_CROSSHAIR,
-    rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.06, bottom: 0.06 } }, handleScroll: false, handleScale: false });
+    // 上方留給「最高」標示文字、下方讓開成交量柱，最高／最低標示才不會被切掉或被量柱蓋住
+    rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.24 } }, handleScroll: false, handleScale: false });
   axisLine = ichart.addSeries(LineSeries, { color: 'rgba(0,0,0,0)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   pxLine = ichart.addSeries(LineSeries, { color: '#c9d1d9', lineWidth: 2, priceLineVisible: false });
   vwLine = ichart.addSeries(LineSeries, { color: cssVar('--accent'), lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
@@ -541,7 +542,7 @@ function setIntraday(bars: Bar[]): string {
   ivol?.setData(dayBars.map((b) => ({ time: b.t as UTCTimestamp, value: b.v, color: b.c >= b.o ? cssVar('--up-a') : cssVar('--down-a') })));
   const axis = axisT.map((t) => ({ time: t as UTCTimestamp }));
   axisLine?.setData(axis); fAxis?.setData(axis);
-  refSet = false;
+  refLine?.applyOptions({ lineVisible: false, axisLabelVisible: false });   // 換商品：等拿到新的參考價再顯示
   fit(ichart, 'td-ichart'); fit(fchart, 'td-fchart');
   return day;
 }
@@ -664,7 +665,10 @@ function frame() {
     renderHead(); renderPos(); renderCalc(); renderLadder(); renderOrders();
     renderFlow(); renderVP(); renderTicks();
     const ref = q()?.ref ?? info?.reference ?? NaN;
-    if (!refSet && pxLine && fin(ref)) { refSet = true; pxLine.createPriceLine({ price: ref, color: cssVar('--muted'), lineStyle: LineStyle.Dashed, lineWidth: 1, title: '參考' }); }
+    if (pxLine && fin(ref)) {
+      refLine ??= pxLine.createPriceLine({ price: ref, color: cssVar('--muted'), lineStyle: LineStyle.Dashed, lineWidth: 1, title: '參考' });
+      refLine.applyOptions({ price: ref, lineVisible: true, axisLabelVisible: true });
+    }
   }
   timer = setTimeout(() => requestAnimationFrame(frame), 300);
 }
@@ -793,7 +797,7 @@ export const tradePage: Page = {
     account.unuse(OWNER);
     ROS.splice(0).forEach((r) => r.disconnect());
     ichart?.remove(); fchart?.remove();
-    ichart = fchart = null; itools = null; pxLine = vwLine = axisLine = fAxis = null; ivol = null; fLines = [];
+    ichart = fchart = null; itools = null; refLine = null; pxLine = vwLine = axisLine = fAxis = null; ivol = null; fLines = [];
     contract = null; code = '';
   },
 };

@@ -20,6 +20,16 @@ export function attachIntradayTools(chart: IChartApi, px: ISeriesApi<'Line'>, ge
   const hidden = { lineVisible: false, axisLabelVisible: false };
   const hover = px.createPriceLine({ price: 0, color: cssVar('--accent'), lineStyle: LineStyle.Dashed, lineWidth: 1, ...hidden, title: '' });
   const markers = createSeriesMarkers(px, []);
+  // 走勢線畫的是每分鐘收盤價，最高／最低可能是盤中瞬間價 → 價格軸範圍要包含最高與最低（沿用原本的縮放規則再擴大）
+  let hiP = NaN, loP = NaN;
+  const orig = px.options().autoscaleInfoProvider;
+  px.applyOptions({
+    autoscaleInfoProvider: (base: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
+      const r = orig ? orig(base) : base();
+      if (!r?.priceRange || !Number.isFinite(hiP) || !Number.isFinite(loP)) return r;
+      return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, loP), maxValue: Math.max(r.priceRange.maxValue, hiP) } };
+    },
+  });
   const hiLine = px.createPriceLine({ price: 0, color: 'rgba(240,82,79,.55)', lineStyle: LineStyle.Dotted, lineWidth: 1, ...hidden, title: '最高' });
   const loLine = px.createPriceLine({ price: 0, color: 'rgba(34,176,125,.55)', lineStyle: LineStyle.Dotted, lineWidth: 1, ...hidden, title: '最低' });
   let key = '';
@@ -46,9 +56,11 @@ export function attachIntradayTools(chart: IChartApi, px: ISeriesApi<'Line'>, ge
     const k = `${hi.t}:${hi.h}|${lo.t}:${lo.l}`;
     if (k === key) return;
     key = k;
+    hiP = hi.h; loP = lo.l;
+    // 箭頭標在實際的最高／最低價位置（不是那一分鐘的收盤價，pitfalls #32）
     const ms: SeriesMarker<Time>[] = [
-      { time: hi.t as UTCTimestamp, position: 'aboveBar', shape: 'arrowDown', color: cssVar('--up'), text: `最高 ${fmtP(hi.h)}` },
-      { time: lo.t as UTCTimestamp, position: 'belowBar', shape: 'arrowUp', color: cssVar('--down'), text: `最低 ${fmtP(lo.l)}` },
+      { time: hi.t as UTCTimestamp, position: 'atPriceTop', price: hi.h, shape: 'arrowDown', color: cssVar('--up'), text: `最高 ${fmtP(hi.h)}` },
+      { time: lo.t as UTCTimestamp, position: 'atPriceBottom', price: lo.l, shape: 'arrowUp', color: cssVar('--down'), text: `最低 ${fmtP(lo.l)}` },
     ];
     markers.setMarkers(ms.sort((a, b) => (a.time as number) - (b.time as number)));
     hiLine.applyOptions({ price: hi.h, lineVisible: true, axisLabelVisible: true });
