@@ -359,7 +359,10 @@ function renderLadder() {
   const x = q();
   const bids = new Map((x?.bids ?? []).map(([p, v]) => [p, v]));
   const asks = new Map((x?.asks ?? []).map(([p, v]) => [p, v]));
-  const mx = Math.max(1, ...[...bids.values(), ...asks.values()]);
+  // 市價委託（漲跌停時常見）：市價買單排在漲停價、市價賣單排在跌停價，量加到該列並標「市」
+  const mktB = x?.mktBid ?? 0, mktA = x?.mktAsk ?? 0;
+  const lu = info?.limit_up, ld = info?.limit_down;
+  const mx = Math.max(1, mktB, mktA, ...[...bids.values(), ...asks.values()]);
   const mine = simBook.working(code);
   const myAt = (p: number, s: Side) => mine.filter((o) => o.side === s && Math.abs(o.price - p) < 1e-6);
   const last = x?.last ?? NaN, ref = x?.ref ?? info?.reference ?? NaN;
@@ -369,16 +372,17 @@ function renderLadder() {
   const be = p0.be;
   const unit = isD() || cond === 'odd' ? 1 : 1000;
   document.getElementById('td-ladder')!.innerHTML = ladderPrices().map((p) => {
-    const b = bids.get(p), a = asks.get(p);
+    const mB = mktB > 0 && p === lu ? mktB : 0, mA = mktA > 0 && p === ld ? mktA : 0;
+    const b = (bids.get(p) ?? 0) + mB || undefined, a = (asks.get(p) ?? 0) + mA || undefined;
     const mb = myAt(p, 'B'), ms = myAt(p, 'S');
     const myQ = (os: typeof mb) => os.reduce((s, o) => s + (o.qty - o.filled), 0) / unit;
     const tags = [Math.abs(p - last) < 1e-6 ? 'last' : '', p === info?.limit_up ? 'lu' : '', p === info?.limit_down ? 'ld' : '',
       Math.abs(p - p0.avg) < 1e-6 && p0.qty ? 'avg' : '', p === be ? 'be' : ''].filter(Boolean).join(' ');
     return `<div class="td-row ${tags}" data-p="${p}">
       <span class="td-my b" data-act="B">${mb.length ? `<em data-cxl="${mb.map((o) => o.id).join(',')}" title="點一下刪單">${fmt(myQ(mb))}</em>` : ''}</span>
-      <span class="td-bv" data-act="B">${b ? `<i style="width:${(b / mx) * 100}%"></i><b>${fmt(b)}</b>` : ''}</span>
+      <span class="td-bv" data-act="B">${b ? `<i style="width:${(b / mx) * 100}%"></i><b>${mB ? '<small class="td-mk">市</small>' : ''}${fmt(b)}</b>` : ''}</span>
       <span class="td-p ${cls(p - ref)}">${fmtP(p)}${p0.qty && Math.abs(p - p0.avg) < 1e-6 ? '<small>均</small>' : p === be ? '<small>平</small>' : ''}</span>
-      <span class="td-av" data-act="S">${a ? `<i style="width:${(a / mx) * 100}%"></i><b>${fmt(a)}</b>` : ''}</span>
+      <span class="td-av" data-act="S">${a ? `<i style="width:${(a / mx) * 100}%"></i><b>${fmt(a)}${mA ? '<small class="td-mk">市</small>' : ''}</b>` : ''}</span>
       <span class="td-my s" data-act="S">${ms.length ? `<em data-cxl="${ms.map((o) => o.id).join(',')}" title="點一下刪單">${fmt(myQ(ms))}</em>` : ''}</span></div>`;
   }).join('') || '<div class="muted td-empty">等待報價…</div>';
 }

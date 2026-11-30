@@ -5,6 +5,7 @@ import {
 } from 'lightweight-charts';
 import { yearsToExpiry } from '../bs';
 import { openTrade } from '../core/nav';
+import { bookHtml } from '../ui/book';
 import { hub, keyOf } from '../core/hub';
 import {
   computeMetrics, type Expiry, fair, loadTxoExpiries, type Metrics, pcrLabel, type Row, rowsOf, skewLabel,
@@ -362,18 +363,8 @@ function renderDetail(m: Metrics) {
     <div class="kv"><span>總量</span><b>${fmt(x?.vol ?? NaN)}</b></div>
     <div class="kv"><span>參考價</span><b>${fmtP(x?.ref ?? NaN)}</b></div>${extra}</div>`;
   // 五檔
-  const bids = x?.bids ?? [], asks = x?.asks ?? [];
-  const mx = Math.max(1, ...bids.map((b) => b[1]), ...asks.map((a) => a[1]));
-  let h = '';
-  for (let i = 4; i >= 0; i--) {
-    const a = asks[i];
-    h += `<div class="lv ask"><span class="p">${a ? fmtP(a[0]) : ''}</span><span class="v"><i style="width:${a ? (a[1] / mx) * 100 : 0}%"></i>${a ? a[1] : ''}</span></div>`;
-  }
-  for (let i = 0; i < 5; i++) {
-    const b = bids[i];
-    h += `<div class="lv bid"><span class="p">${b ? fmtP(b[0]) : ''}</span><span class="v"><i style="width:${b ? (b[1] / mx) * 100 : 0}%"></i>${b ? b[1] : ''}</span></div>`;
-  }
-  const sb = bids.reduce((s, b) => s + b[1], 0), sa = asks.reduce((s, a) => s + a[1], 0);
+  const { html: h0, sb, sa } = bookHtml(x);
+  let h = h0;
   h += `<div class="lvsum"><span class="up">委買 ${sb}</span><div class="pcbar"><i style="width:${sb + sa ? (sb / (sb + sa)) * 100 : 50}%"></i></div><span class="down">委賣 ${sa}</span></div>`;
   $('book').innerHTML = h;
 }

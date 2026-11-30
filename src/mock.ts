@@ -529,6 +529,11 @@ export class DemoBackend implements Backend {
           bids.push([Math.max(0.01, +(fair - tk * (i + 1)).toFixed(2)), 1 + Math.floor(Math.random() * 60)]);
           asks.push([+(fair + tk * i).toFixed(2), 1 + Math.floor(Math.random() * 60)]);
         }
+        // &limitup=1：模擬漲停鎖死的五檔（賣方全是 0 價 0 量、市價買單以 0 價回報，pitfalls #31）
+        if (isStk && new URLSearchParams(location.search).has('limitup')) {
+          h.bidask({ code, bids: [[0, 4901], ...bids.slice(0, 4)], asks: asks.map((): [number, number] => [0, 0]) });
+          continue;
+        }
         h.bidask({ code: isTx ? this.futAlias || code : code, bids, asks });
       }
     }

@@ -4,7 +4,8 @@
 // 3. 1920×912 不需捲動
 const { chromium } = require('playwright');
 async function dbl(p, sel) {
-  const box = await (await p.$(sel)).boundingBox();
+  // 階梯每 300ms 重繪：用 locator（會重新尋找元素並等待），不要先抓元素再量位置
+  const box = await p.locator(sel).first().boundingBox({ timeout: 5000 });
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   for (let i = 0; i < 2; i++) { await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(60); await p.mouse.up(); await p.waitForTimeout(90); }
 }

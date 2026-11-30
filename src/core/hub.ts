@@ -9,7 +9,8 @@ export type Env = 'sim' | 'prod' | 'demo';
 /** 單一商品的即時報價快取 */
 export interface Q {
   last: number; ref: number; vol: number; high: number; low: number; open: number;
-  bids: [number, number][]; asks: [number, number][];
+  bids: [number, number][]; asks: [number, number][];   // 只含有價格的掛單（價格 0、量 0 的空檔已濾掉）
+  mktBid: number; mktAsk: number;                         // 市價委買／委賣量（永豐以價格 0 回報，漲跌停時常見）
   bidSideVol: number; askSideVol: number;  // 內外盤累計量
   snapBid: number; snapAsk: number;        // 快照帶的最佳買賣價（沒有即時五檔時用）
   yVol: number; volRatio: number;          // 昨量、量比（快照）
@@ -62,7 +63,7 @@ class Hub {
   q(code: string): Q {
     let x = this.quotes.get(code);
     if (!x) {
-      x = { last: NaN, ref: NaN, vol: 0, high: NaN, low: NaN, open: NaN, bids: [], asks: [],
+      x = { last: NaN, ref: NaN, vol: 0, high: NaN, low: NaN, open: NaN, bids: [], asks: [], mktBid: 0, mktAsk: 0,
         bidSideVol: NaN, askSideVol: NaN, snapBid: NaN, snapAsk: NaN, yVol: NaN, volRatio: NaN, flash: 0, dir: 0 };
       this.quotes.set(code, x);
     }
@@ -129,7 +130,11 @@ class Hub {
   private onBidAsk(b: BidAsk) {
     if (b.simtrade) return;
     const x = this.q(b.code);
-    x.bids = b.bids; x.asks = b.asks;
+    // 漲停時賣方五檔會是「0 價 0 量」、市價買單以「0 價＋量」回報 → 空檔濾掉、市價單另外記（pitfalls #31）
+    const priced = (l: [number, number][]) => l.filter(([p, v]) => p > 0 && v > 0);
+    const market = (l: [number, number][]) => l.filter(([p, v]) => !(p > 0) && v > 0).reduce((s, [, v]) => s + v, 0);
+    x.bids = priced(b.bids); x.asks = priced(b.asks);
+    x.mktBid = market(b.bids); x.mktAsk = market(b.asks);
     this.emit('bidask', b);
     this.emit('change', undefined);
   }

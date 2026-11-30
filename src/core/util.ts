@@ -17,9 +17,15 @@ export function fmt(n: number, d = 0): string {
   if (!fin(n)) return '—';
   return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 }
+/**
+ * 價格顯示：依價位給最少小數位數（≥100：0 位、<100：1 位），但數值本身有更多位就照實顯示（最多 2 位）。
+ * 台股 100–500 元升降單位 0.5、10–50 元 0.05，原本固定位數會把 338.5 顯示成 338、29.75 顯示成 29.8（pitfalls #30）
+ */
 export function fmtP(n: number): string {
   if (!fin(n)) return '—';
-  return n >= 100 ? fmt(n, 0) : n >= 10 ? fmt(n, 1) : fmt(n, n % 1 ? (Math.round(n * 10) === n * 10 ? 1 : 2) : 1);
+  const r = Math.round(n * 100) / 100;
+  const need = Number.isInteger(r) ? 0 : Number.isInteger(Math.round(r * 1000) / 100) ? 1 : 2;
+  return fmt(n, Math.max(n >= 100 ? 0 : 1, need));
 }
 export function sign(n: number, d = 0) { return !fin(n) ? '—' : (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), d); }
 export const cls = (n: number) => (!fin(n) || n === 0 ? 'flat' : n > 0 ? 'up' : 'down');
