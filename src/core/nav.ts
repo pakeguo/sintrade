@@ -7,7 +7,7 @@ import type { Contract, FutContract, OptContract } from '../types';
 export const known = new Map<string, Contract>();
 
 /** 代碼猜商品類別：數字開頭＝股票、三碼＋月份碼＋年＝期貨（TXFL6）、其餘＝選擇權 */
-export const guessType = (c: string) => (/^\d/.test(c) ? 'STK' : /^[A-Z]{3}[A-L]\d$/.test(c) ? 'FUT' : 'OPT') as Contract['security_type'];
+export const guessType = (c: string) => (/^\d/.test(c) ? 'STK' : /^[A-Z][A-Z0-9][A-Z][A-L]\d$/.test(c) ? 'FUT' : 'OPT') as Contract['security_type'];
 
 /** 帶商品到下單頁（模擬） */
 export function openTrade(c: Contract) {
@@ -21,7 +21,12 @@ export function openTA(c: Contract) {
   location.hash = `#/stocks/${c.code}`;
 }
 
-const FUT_NAME: Record<string, string> = { TXF: '台指期', MXF: '小台', TMF: '微台' };
+export const FUT_NAME: Record<string, string> = {
+  TXF: '台指期', MXF: '小台', TMF: '微台',
+  EXF: '電子期', FXF: '金融期', XIF: '非金電', GTF: '櫃買期', T5F: '台灣50期',
+  UDF: '美道瓊', SPF: '美標普500', UNF: '美那斯達克', SXF: '美費半',
+  GDF: '黃金(美元)', TGF: '台幣黃金', BRF: '布蘭特原油',
+};
 
 /** 期貨／選擇權的簡短名稱：「台指期 12月」「微台 12月」「週選 12/3 27800 買權」 */
 export function derivName(c: Contract): string | null {

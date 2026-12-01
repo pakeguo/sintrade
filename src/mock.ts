@@ -15,7 +15,14 @@ interface Live {
   c: Contract; ref: number; last: number; open: number; high: number; low: number;
   totalVol: number; opt?: OptContract;
   off?: number; // 期貨：相對台指期近月的價差（次月、遠月）
+  walk?: number; // 其他期貨（類股／海外／原物料）：自己隨機走，值為升降單位
 }
+// DEMO：非臺指期貨的參考價與升降單位
+const OTHER_FUT: Record<string, [string, number, number]> = {
+  EXF: ['電子期貨', 1520, 0.05], FXF: ['金融期貨', 2310, 0.2], XIF: ['非金電期貨', 26800, 1], GTF: ['櫃買期貨', 262, 0.05], T5F: ['臺灣50期貨', 21500, 1],
+  UDF: ['美國道瓊期貨', 47850, 1], SPF: ['美國標普500期貨', 6820, 0.25], UNF: ['美國那斯達克100期貨', 25400, 0.25], SXF: ['美國費城半導體期貨', 7150, 0.5],
+  GDF: ['黃金期貨', 4180, 0.1], TGF: ['臺幣黃金期貨', 4235, 0.5], BRF: ['布蘭特原油期貨', 64.5, 0.01],
+};
 
 function nextWeekday(from: Date, wd: number, skip = 0): Date {
   const d = new Date(from);
@@ -101,7 +108,7 @@ export class DemoBackend implements Backend {
     if (code === 'TXFR1') return { security_type: 'FUT', exchange: 'TAIFEX', code: 'TXFR1', target_code: this.futCode };
     if (code.startsWith('IX')) return { security_type: 'IND', exchange: code === 'IX0043' ? 'OTC' : 'TSE', code };
     if (/^\d{4,6}[A-Z]?$/.test(code)) return { security_type: 'STK', exchange: 'TSE', code };
-    const fm = code.match(/^(TXF|MXF|TMF)[A-L]\d$/);
+    const fm = code.match(/^([A-Z][A-Z0-9]F)[A-L]\d$/);
     if (fm) return (await this.futuresList(fm[1])).find((f) => f.code === code) ?? { security_type: 'FUT', exchange: 'TAIFEX', code };
     if (!this.chains.size) for (const r of ['TXO', 'TX4', 'TXU']) await this.optionChain(r);
     for (const ch of this.chains.values()) { const o = ch.find((x) => x.code === code); if (o) return o; }
@@ -139,6 +146,15 @@ export class DemoBackend implements Backend {
       l = this.mk({ security_type: 'FUT', exchange: 'TAIFEX', code }, this.spotRef + 30 + off, Math.round(this.F + off));
       l.off = off;
       l.totalVol = Math.floor(20000 / (k + 1) + Math.random() * 3000);
+      this.live.set(code, l);
+    }
+    const om = code.match(/^([A-Z][A-Z0-9]F)([A-L])\d$/);
+    if (!l && om && OTHER_FUT[om[1]]) {
+      const [, base, tk] = OTHER_FUT[om[1]];
+      const ref = Math.round(base / tk) * tk, last = +(Math.round(base * (1 + (Math.random() - 0.45) * 0.02) / tk) * tk).toFixed(2);
+      l = this.mk({ security_type: 'FUT', exchange: 'TAIFEX', code }, ref, last);
+      l.walk = tk;
+      l.totalVol = Math.floor(500 + Math.random() * 8000);
       this.live.set(code, l);
     }
     if (!l && /^\d{4,6}[A-Z]?$/.test(code)) {
@@ -274,7 +290,8 @@ export class DemoBackend implements Backend {
 
   async futuresList(root = 'TXF'): Promise<FutContract[]> {
     const t = tpeNow();
-    const names: Record<string, string> = { TXF: '臺股期貨', MXF: '小型臺指', TMF: '微型臺指' };
+    const names: Record<string, string> = { TXF: '臺股期貨', MXF: '小型臺指', TMF: '微型臺指', ...Object.fromEntries(Object.entries(OTHER_FUT).map(([k, v]) => [k, v[0]])) };
+    if (!['TXF', 'MXF', 'TMF'].includes(root) && !OTHER_FUT[root]) return [];
     const mk = (y: number, m: number): FutContract => {
       const d = thirdWed(y, m);
       const code = root + MONTH_CODE[d.getUTCMonth()] + String(d.getUTCFullYear()).slice(-1);
@@ -516,6 +533,8 @@ export class DemoBackend implements Backend {
         const base = this.stockPx.get(code) ?? l.last;
         fair = +(Math.round((base + (Math.random() - 0.5) * tk * 2) / tk) * tk).toFixed(2);
         this.stockPx.set(code, fair);
+      } else if (l.walk) {
+        fair = +(Math.round((l.last + (Math.random() - 0.5) * l.walk * 6) / l.walk) * l.walk).toFixed(2);
       } else fair = isFut ? Math.round(this.F + (l.off ?? 0)) : this.optPrice(l.opt!);
       const trade = isFut || Math.random() < (isStk ? 0.5 : 0.18);
       if (trade && tickSub) {
@@ -527,7 +546,7 @@ export class DemoBackend implements Backend {
         h.tick({ code: isTx ? this.futAlias || code : code, t, price: fair, vol, totalVol: l.totalVol, side, high: l.high, low: l.low, open: l.open });
       }
       if (baSub) {
-        const tk = isStk ? (l.ref > 1000 ? 5 : l.ref > 100 ? 0.5 : 0.05) : isFut ? 1 : fair >= 50 ? 1 : fair >= 10 ? 0.5 : 0.1;
+        const tk = isStk ? (l.ref > 1000 ? 5 : l.ref > 100 ? 0.5 : 0.05) : l.walk ? l.walk : isFut ? 1 : fair >= 50 ? 1 : fair >= 10 ? 0.5 : 0.1;
         const bids: [number, number][] = [], asks: [number, number][] = [];
         for (let i = 0; i < 5; i++) {
           bids.push([Math.max(0.01, +(fair - tk * (i + 1)).toFixed(2)), 1 + Math.floor(Math.random() * 60)]);

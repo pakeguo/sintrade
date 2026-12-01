@@ -13,7 +13,7 @@ import { bollinger, regroup, rsi, sma, toDaily, volumeProfile, vwap } from '../c
 import { store } from '../core/store';
 import { cls, compactMq, cssVar, esc, fin, fmt, fmtP, isLive, LS, session, sign, tpeToday, pointerHeld } from '../core/util';
 import { dayStart, dstr, isDayBar, isDeriv, sessionDay, shiftWeekday } from '../core/session';
-import { derivName, known } from '../core/nav';
+import { derivName, guessType, known } from '../core/nav';
 import { loadTxoExpiries, rowsOf, synthetic, type Expiry } from '../core/optchain';
 import type { Bar, Contract, Info, Tick } from '../types';
 import type { Page } from './page';
@@ -90,7 +90,6 @@ let deriv = false;                 // 目前商品是期貨或選擇權
 
 // ───────── 合約與名稱 ─────────
 /** 代碼猜商品類別：數字開頭＝股票、三碼＋月份碼＋年＝期貨（TXFL6）、其餘＝選擇權 */
-const guessType = (c: string) => (/^\d/.test(c) ? 'STK' : /^[A-Z]{3}[A-L]\d$/.test(c) ? 'FUT' : 'OPT') as Contract['security_type'];
 async function contractOf(c: string): Promise<Contract> {
   const hit = contracts.get(c) ?? known.get(c);
   if (hit) { contracts.set(c, hit); return hit; }

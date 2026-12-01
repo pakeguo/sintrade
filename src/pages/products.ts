@@ -4,7 +4,7 @@
 //   雙擊小卡、點 T 字報價的價格 → openTA()：跳到分析頁（個股開 K 線、期貨／選擇權開盤中走勢）
 import { account } from '../core/account';
 import { hub, keyOf } from '../core/hub';
-import { derivName, guessType, known, openTA } from '../core/nav';
+import { derivName, FUT_NAME, guessType, known, openTA } from '../core/nav';
 import { type Expiry, fair, loadTxoExpiries, rowsOf, synthetic } from '../core/optchain';
 import { loadOI, oiDate, oiError, oiOf } from '../core/oi';
 import { pruneExpired } from '../core/watchprune';
@@ -18,7 +18,14 @@ import type { Contract, OptContract } from '../types';
 import type { Page } from './page';
 
 const OWNER = 'products';
-const FIXED = [{ id: 'hold', name: '庫存報價' }, { id: 'fut', name: '近月＆次月期貨' }];
+const FIXED = [{ id: 'hold', name: '庫存報價' }, { id: 'fut', name: '期貨報價' }];
+/** 期貨頁籤：臺指三種近月＋次月，其他只放近月（查不到的商品自動略過；名稱見 nav.FUT_NAME） */
+const FUT_GROUPS: { name: string; months: number; roots: string[] }[] = [
+  { name: '臺指期貨（近月／次月）', months: 2, roots: ['TXF', 'MXF', 'TMF'] },
+  { name: '類股期貨（近月）', months: 1, roots: ['EXF', 'FXF', 'XIF', 'GTF', 'T5F'] },
+  { name: '海外指數期貨（近月）', months: 1, roots: ['UDF', 'SPF', 'UNF', 'SXF'] },
+  { name: '原物料期貨（近月）', months: 1, roots: ['GDF', 'TGF', 'BRF'] },
+];
 
 const TEMPLATE = `
 <section class="pd">
@@ -31,7 +38,7 @@ const TEMPLATE = `
   <div class="card pd-right"><div class="ct">選擇權 T 字報價<span class="ct-r muted">臺指選擇權</span></div><div id="pd-chain"></div></div>
 </section>`;
 
-interface Item { c: Contract; name: string; held?: { qty: number; pnl: number }; removable?: boolean }
+interface Item { c: Contract; name: string; held?: { qty: number; pnl: number }; removable?: boolean; sec?: number; root?: string; next?: boolean }
 
 let mounted = false;
 let dirty = true;
@@ -41,7 +48,7 @@ let tab = LS.get('pdTab') ?? 'hold';
 let items: Item[] = [];
 let chain: TChain | null = null;
 let picker: Picker | null = null;
-let futList: (Contract & { name?: string; delivery_month?: string })[] = [];
+let futList: Item[] = [];
 const contracts = new Map<string, Contract>();
 
 async function stk(code: string): Promise<Contract> {
@@ -84,11 +91,16 @@ function optStats(o: OptContract) {
   return { F, iv, d, days, oi: oiOf(o) };
 }
 
-/** 微台近月＋次月（結算後自動換月，pitfalls #1） */
+/** 期貨頁籤的合約：各商品取還沒結算的最近月份（結算後自動換月，pitfalls #1） */
 async function loadFutures() {
-  const list = (await hub.be.futuresList('TMF').catch(() => [])).filter((f) => isLive(f.delivery_date))
-    .sort((a, b) => a.delivery_date.localeCompare(b.delivery_date)).slice(0, 2);
-  futList = list;
+  const out: Item[] = [];
+  const lists = await Promise.all(FUT_GROUPS.map((g) => Promise.all(g.roots.map((r) => hub.be.futuresList(r).catch(() => [])))));
+  FUT_GROUPS.forEach((g, gi) => g.roots.forEach((root, ri) => {
+    const live = lists[gi][ri].filter((f) => isLive(f.delivery_date)).sort((a, b) => a.delivery_date.localeCompare(b.delivery_date)).slice(0, g.months);
+    live.forEach((f, i) => out.push({ c: f, sec: gi, root, next: i > 0,
+      name: `${FUT_NAME[root] ?? root} ${Number((f.delivery_month ?? '').slice(4, 6)) || ''}月${g.months > 1 ? (i ? '・次月' : '・近月') : ''}` }));
+  }));
+  if (out.length) futList = out;
 }
 
 /** 依目前頁籤組出商品清單，並調整訂閱（只訂閱看得到的頁籤） */
@@ -104,7 +116,7 @@ async function buildItems() {
     next = await Promise.all([...byCode].map(async ([code, held]) => ({ c: await stk(code), name: account.nameOf(code), held })));
   } else if (tab === 'fut') {
     if (!futList.length) await loadFutures();
-    next = futList.map((f, i) => ({ c: f, name: `微台 ${Number((f.delivery_month ?? '').slice(4, 6)) || ''}月${i === 0 ? '（近月）' : '（次月）'}` }));
+    next = futList;
   } else {
     const g = store.data.groups.find((x) => x.id === tab);
     next = await Promise.all((g?.codes ?? []).map(async (code) => {
@@ -135,7 +147,7 @@ function renderTabs() {
   document.getElementById('pd-tools')!.innerHTML = custom
     ? `<button data-act="ren">改名</button><button data-act="del">刪除頁籤</button>
        <span class="muted">拖曳小卡可排序・滑到小卡右上角 × 可移除</span>`
-    : tab === 'fut' ? '<span class="muted">微台指期貨近月與次月，結算後自動換月；轉倉價差＝次月 − 近月</span>'
+    : tab === 'fut' ? '<span class="muted">結算後自動換月・轉倉價差＝次月 − 近月・連點兩下看走勢</span>'
       : `<span class="muted">${account.state.ready && !account.state.sAccount ? 'API Key 尚未綁定證券帳戶' : '證券庫存自動帶入'}</span>`;
 }
 
@@ -180,7 +192,7 @@ function card(it: Item) {
     <div class="qc-h"><b>${esc(it.c.security_type === 'STK' ? (catalog.get(it.c.code)?.name ?? account.nameOf(it.c.code)) : it.name)}</b><small>${esc(it.c.code)}</small>
       ${it.removable ? `<button class="qc-x" data-rm="${esc(it.c.code)}" title="移除">×</button>` : ''}</div>
     <div class="qc-p ${cls(ch)}${fl}">${fmtP(last)}</div>
-    <div class="qc-c ${cls(ch)}">${sign(ch, last < 100 ? 2 : isFut ? 0 : 1)}　${fin(pct) ? sign(pct, 2) + '%' : ''}</div>
+    <div class="qc-c ${cls(ch)}">${sign(ch, isFut ? (fin(ch) && Math.abs(ch - Math.round(ch)) > 1e-6 ? 2 : 0) : last < 100 ? 2 : 1)}　${fin(pct) ? sign(pct, 2) + '%' : ''}</div>
     <div class="qc-row"><span>量</span><b>${x && x.vol ? fmt(x.vol) : '—'}<small> ${unit}</small></b>
       <span>量比</span><b class="${fin(ratio) && ratio >= 1.5 ? 'accent' : ''}">${fin(ratio) ? ratio.toFixed(2) : '—'}</b></div>
     <div class="qc-ba"><span class="b">買 <b>${fmtP(bid)}</b>${bidV ? `<small>${bidV}</small>` : ''}</span>
@@ -196,15 +208,28 @@ function renderGrid() {
       : tab === 'fut' ? '載入期貨合約中…' : '這個頁籤還沒有股票，用上方輸入框加入'}</div>`;
     return;
   }
-  let extra = '';
-  if (tab === 'fut' && items.length === 2) {
-    const a = hub.quotes.get(keyOf(items[0].c))?.last ?? NaN, b = hub.quotes.get(keyOf(items[1].c))?.last ?? NaN;
-    const sp = b - a;
-    extra = `<div class="qc spread"><div class="qc-h"><b>轉倉價差</b><small>次月 − 近月</small></div>
-      <div class="qc-p ${cls(sp)}">${fin(sp) ? sign(sp, 0) : '—'}</div>
-      <div class="qc-c muted">${fin(sp) ? (sp >= 0 ? '正價差：次月較貴' : '逆價差：次月較便宜') : ''}</div></div>`;
-  }
-  grid.innerHTML = items.map(card).join('') + extra;
+  if (tab === 'fut') { grid.innerHTML = futHtml(); return; }
+  grid.innerHTML = items.map(card).join('');
+}
+
+/** 期貨頁籤：分區標題＋小卡；臺指區最後一張是三種商品的轉倉價差 */
+function futHtml() {
+  const lastOf = (it?: Item) => (it ? hub.quotes.get(keyOf(it.c))?.last ?? NaN : NaN);
+  return FUT_GROUPS.map((g, gi) => {
+    const list = items.filter((i) => i.sec === gi);
+    if (!list.length) return '';
+    let extra = '';
+    if (g.months > 1) {
+      const rows = g.roots.map((r) => {
+        const near = list.find((i) => i.root === r && !i.next), nx = list.find((i) => i.root === r && i.next);
+        return [FUT_NAME[r] ?? r, lastOf(nx) - lastOf(near)] as const;
+      }).filter(([, sp]) => fin(sp));
+      extra = `<div class="qc spread"><div class="qc-h"><b>轉倉價差</b><small>次月 − 近月</small></div>
+        ${rows.map(([n, sp]) => `<div class="qc-row sp"><span>${n}</span><b class="${cls(sp)}">${sign(sp, 0)}</b></div>`).join('') || '<div class="muted">—</div>'}
+        <div class="qc-c muted">${rows.length ? (rows[0][1] >= 0 ? '正價差：次月較貴' : '逆價差：次月較便宜') : ''}</div></div>`;
+    }
+    return `<div class="pd-sec">${g.name}</div>` + list.map(card).join('') + extra;
+  }).join('');
 }
 
 function frame() {
@@ -313,9 +338,9 @@ export const productsPage: Page = {
     cleanups.push(store.on(() => { renderTabs(); if (tab !== 'hold' && tab !== 'fut') buildItems(); }));
     // 期貨換月：每分鐘重抓微台近月／次月
     const t = setInterval(async () => {
-      const before = futList.map((f) => f.code).join();
+      const before = futList.map((f) => f.c.code).join();
       await loadFutures();
-      if (tab === 'fut' && futList.map((f) => f.code).join() !== before) setTab('fut');
+      if (tab === 'fut' && futList.map((f) => f.c.code).join() !== before) setTab('fut');
     }, 60_000);
     cleanups.push(() => clearInterval(t));
     // 選擇權小卡：IV／Delta 需要的價平快照與未平倉資料
