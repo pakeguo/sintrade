@@ -821,3 +821,7 @@ table.chain { width: 100%; border-collapse: collapse; }
 .pd-sec { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--muted); padding: 6px 2px 0; border-bottom: 1px solid var(--line); }
 .pd-sec:first-child { padding-top: 0; }
 .qc-row.sp { display: flex; justify-content: space-between; margin-top: 4px; font-size: 13px; }
+/* 分析頁期權欄：期貨分區可收合 */
+.stk-fsec { cursor: pointer; user-select: none; }
+.stk-fsec:hover { color: var(--text); }
+.lgd [hidden] { display: none !important; }

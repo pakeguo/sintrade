@@ -5,6 +5,7 @@
 import { account } from '../core/account';
 import { hub, keyOf } from '../core/hub';
 import { derivName, FUT_NAME, guessType, known, openTA } from '../core/nav';
+import { FUT_GROUPS, loadFutList } from '../core/futlist';
 import { type Expiry, fair, loadTxoExpiries, rowsOf, synthetic } from '../core/optchain';
 import { loadOI, oiDate, oiError, oiOf } from '../core/oi';
 import { pruneExpired } from '../core/watchprune';
@@ -19,13 +20,6 @@ import type { Page } from './page';
 
 const OWNER = 'products';
 const FIXED = [{ id: 'hold', name: '庫存報價' }, { id: 'fut', name: '期貨報價' }];
-/** 期貨頁籤：臺指三種近月＋次月，其他只放近月（查不到的商品自動略過；名稱見 nav.FUT_NAME） */
-const FUT_GROUPS: { name: string; months: number; roots: string[] }[] = [
-  { name: '臺指期貨（近月／次月）', months: 2, roots: ['TXF', 'MXF', 'TMF'] },
-  { name: '類股期貨（近月）', months: 1, roots: ['EXF', 'FXF', 'XIF', 'GTF', 'T5F'] },
-  { name: '海外指數期貨（近月）', months: 1, roots: ['UDF', 'SPF', 'UNF', 'SXF'] },
-  { name: '原物料期貨（近月）', months: 1, roots: ['GDF', 'TGF', 'BRF'] },
-];
 
 const TEMPLATE = `
 <section class="pd">
@@ -91,17 +85,8 @@ function optStats(o: OptContract) {
   return { F, iv, d, days, oi: oiOf(o) };
 }
 
-/** 期貨頁籤的合約：各商品取還沒結算的最近月份（結算後自動換月，pitfalls #1） */
-async function loadFutures() {
-  const out: Item[] = [];
-  const lists = await Promise.all(FUT_GROUPS.map((g) => Promise.all(g.roots.map((r) => hub.be.futuresList(r).catch(() => [])))));
-  FUT_GROUPS.forEach((g, gi) => g.roots.forEach((root, ri) => {
-    const live = lists[gi][ri].filter((f) => isLive(f.delivery_date)).sort((a, b) => a.delivery_date.localeCompare(b.delivery_date)).slice(0, g.months);
-    live.forEach((f, i) => out.push({ c: f, sec: gi, root, next: i > 0,
-      name: `${FUT_NAME[root] ?? root} ${Number((f.delivery_month ?? '').slice(4, 6)) || ''}月${g.months > 1 ? (i ? '・次月' : '・近月') : ''}` }));
-  }));
-  if (out.length) futList = out;
-}
+/** 期貨頁籤的合約（core/futlist.ts，與分析頁共用） */
+async function loadFutures() { futList = await loadFutList(); }
 
 /** 依目前頁籤組出商品清單，並調整訂閱（只訂閱看得到的頁籤） */
 async function buildItems() {

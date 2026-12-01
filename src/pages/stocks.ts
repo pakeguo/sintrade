@@ -8,7 +8,8 @@ import {
   type IChartApi, type IPriceLine, type ISeriesApi, type UTCTimestamp,
 } from 'lightweight-charts';
 import { account } from '../core/account';
-import { hub } from '../core/hub';
+import { hub, keyOf } from '../core/hub';
+import { FUT_GROUPS, loadFutList, type FutItem } from '../core/futlist';
 import { bollinger, regroup, rsi, sma, toDaily, volumeProfile, vwap } from '../core/indicators';
 import { store } from '../core/store';
 import { cls, compactMq, cssVar, esc, fin, fmt, fmtP, isLive, LS, session, sign, tpeToday, pointerHeld } from '../core/util';
@@ -146,31 +147,34 @@ function wlRow(c: string, held: boolean, draggable: boolean, name = nameOf(c)) {
     ${draggable ? `<button class="wx" data-rm="${c}" title="移除">×</button>` : ''}</div>`;
 }
 
-// ───────── 期權預設欄：台指期／微台近月、最近週選／月選（點開選履約價） ─────────
-let tmfNear: Contract | null = null;
+// ───────── 期權預設欄：期貨（與報價頁同一份清單，core/futlist.ts）、最近週選／月選（點開選履約價） ─────────
+let futItems: FutItem[] = [];
+const futClosed = new Set<number>(LS.getJSON<number[]>('stkFutClosed', []));   // 收合的期貨分區
 let optExp: Expiry[] = [];                 // [最近週選, 最近月選]
 const expOpen = new Set<string>(LS.getJSON<string[]>('stkExpOpen', []));
 const expCenter = new Map<string, number>(); // 展開中的到期：目前列出的中心履約價
 const STRIKES_EACH = 6;                       // 價平上下各幾檔
 
 async function loadDerivDefaults() {
-  const [tmf, exps] = await Promise.all([
-    hub.be.futuresList('TMF').catch(() => []),
+  const [futs, exps] = await Promise.all([
+    loadFutList().catch(() => [] as FutItem[]),
     loadTxoExpiries().catch(() => [] as Expiry[]),
   ]);
   if (!mounted) return;
-  const near = tmf.filter((f) => isLive(f.delivery_date)).sort((a, b) => a.delivery_date.localeCompare(b.delivery_date))[0];
-  if (tmfNear && tmfNear.code !== near?.code) hub.release(OWNER_EXP, tmfNear, ['Tick']);
-  if (near) { tmfNear = near; known.set(near.code, near); }
+  for (const it of futItems) if (!futs.some((f) => f.c.code === it.c.code)) hub.release(OWNER_EXP, it.c, ['Tick']);   // 換月
+  futItems = futs;
   const wk = exps.find((e) => e.root !== 'TXO'), mo = exps.find((e) => e.root === 'TXO');
   optExp = [wk, mo].filter((e): e is Expiry => !!e);
   for (const e of optExp) for (const o of e.list) known.set(o.code, o);
   syncOptSubs();
 }
-/** 期權群組的訂閱：選到「期權」才訂閱微台近月與展開中的履約價，切走就全部退訂 */
+/** 期權群組的訂閱：選到「期權」才訂閱展開中的期貨分區與履約價，切走就全部退訂 */
 function syncOptSubs() {
   if (!isOptG()) { hub.releaseAll(OWNER_EXP); expCenter.clear(); dirty = true; return; }
-  if (tmfNear) { hub.acquire(OWNER_EXP, tmfNear, ['Tick']); hub.loadSnapshots([tmfNear]); }
+  const on = futItems.filter((f) => !futClosed.has(f.sec)).map((f) => f.c);
+  for (const f of futItems) if (futClosed.has(f.sec)) hub.release(OWNER_EXP, f.c, ['Tick']);
+  for (const c of on) hub.acquire(OWNER_EXP, c, ['Tick']);
+  if (on.length) hub.loadSnapshots(on);
   for (const e of optExp) if (expOpen.has(expId(e))) centerStrikes(e);
   dirty = true;
 }
@@ -213,10 +217,21 @@ function toggleExp(id: string) {
   dirty = true;
 }
 
+function toggleFutSec(i: number) {
+  if (futClosed.has(i)) futClosed.delete(i); else futClosed.add(i);
+  LS.setJSON('stkFutClosed', [...futClosed]);
+  syncOptSubs();
+}
+
 function derivSection() {
+  const fut = FUT_GROUPS.map((g, gi) => {
+    const list = futItems.filter((f) => f.sec === gi);
+    if (!list.length) return '';
+    const closed = futClosed.has(gi);
+    return `<div class="wl-h stk-fsec" data-fsec="${gi}">${closed ? '▸' : '▾'} ${g.name}<small>${list.length} 檔</small></div>` +
+      (closed ? '' : list.map((f) => wlRow(keyOf(f.c), false, false, f.name.replace(/・.*$/, ''))).join(''));
+  }).join('');
   const rows: string[] = [];
-  if (hub.fut) rows.push(wlRow(hub.futKey, false, false, hub.futName));
-  if (tmfNear) rows.push(wlRow(tmfNear.code, false, false, derivName(tmfNear) ?? '微台 近月'));
   for (const e of optExp) {
     const id = expId(e), open = expOpen.has(id);
     if (open) centerStrikes(e);
@@ -233,10 +248,8 @@ function derivSection() {
     rows.push(`<div class="stk-strikes"><div class="stk-sh"><span>買權</span><span>履約價</span><span>賣權</span></div>${shownRows(e).map((r) =>
       `<div class="stk-sr${fin(F) && Math.abs(r.k - F) < stepOf(e) / 2 ? ' atm' : ''}">${cell(r.c)}<b>${r.k}</b>${cell(r.p)}</div>`).join('')}</div>`);
   }
-  if (!rows.length) return '<div class="muted wl-empty">期權商品載入中…</div>';
-  const nFut = (hub.fut ? 1 : 0) + (tmfNear ? 1 : 0);
-  return `<div class="wl-h">期貨近月</div>${rows.slice(0, nFut).join('')}` +
-    `<div class="wl-h">選擇權近期結算<small>點開選履約價</small></div>${rows.slice(nFut).join('')}`;
+  if (!rows.length && !fut) return '<div class="muted wl-empty">期權商品載入中…</div>';
+  return (rows.length ? `<div class="wl-h">選擇權近期結算<small>點開選履約價</small></div>${rows.join('')}` : '') + fut;
 }
 
 function renderWatch() {
@@ -351,6 +364,8 @@ let ixOverlay: ISeriesApi<'Line'> | null = null;    // 疊加線（左軸）：�
 let itools: ReturnType<typeof attachIntradayTools> | null = null;   // 查價線、最高／最低（ui/intraday.ts）
 let ixLastT = 0, ixDay = '';
 let ovFut = false;                                  // 疊加線是台指期（選擇權）而非加權
+let noOv = false;                                   // 海外指數／原物料期貨：不疊加權指數（無關）
+const NO_OV = /^(UDF|SPF|UNF|SXF|GDF|TGF|BRF)/;
 let rangeLo = 0, rangeHi = 0, axisN = 271;          // 目前時間軸（每分鐘一個空白點）的起訖與點數
 let irange = { from: -6, to: 270 + 6 };             // 完整時段的可視範圍（兩端留幾分鐘邊距）
 const inRange = (b: number) => b >= rangeLo && b <= rangeHi;
@@ -464,7 +479,7 @@ function setIntraday(bars: Bar[]): string {
 async function loadOverlay(date: string) {
   const key = `${ovFut ? 'F' : 'I'}${date}${rangeLo}`;
   ixDay = key; ixLastT = 0;
-  if (ovFut && !hub.fut) { ixOverlay?.setData([]); return; }
+  if (noOv || (ovFut && !hub.fut)) { ixOverlay?.setData([]); return; }
   const src = ovFut ? hub.fut! : hub.ixContract;
   const from = ovFut ? dstr(rangeLo) : date;
   const bars = await hub.be.kbars(src, from, date).catch(() => [] as Bar[]);
@@ -475,7 +490,7 @@ async function loadOverlay(date: string) {
 }
 
 function onIndex(i: import('../types').IndexQuote) {
-  if (ovFut || i.code !== 'IX0001' || !ixOverlay || !i.t || !fin(i.close)) return;
+  if (ovFut || noOv || i.code !== 'IX0001' || !ixOverlay || !i.t || !fin(i.close)) return;
   const b = Math.ceil(i.t / 60) * 60;
   const m = (b % 86400) / 60;
   if (dstr(b) !== ixDay.slice(1, 11) || m < 9 * 60 || m > 13 * 60 + 30 || b < ixLastT || !inRange(b)) return;
@@ -493,6 +508,11 @@ function onFutOverlay(t: Tick) {
 /** 依商品類別（個股／期貨／選擇權）調整畫面上的文字與按鈕 */
 function applyKind() {
   ovFut = contract?.security_type === 'OPT';
+  noOv = contract?.security_type === 'FUT' && NO_OV.test(contract.code);
+  const lg = document.getElementById('ilg-ov')!;
+  lg.hidden = noOv; (lg.previousElementSibling as HTMLElement).hidden = noOv;
+  if (noOv) ixOverlay?.setData([]);
+  ichart?.priceScale('left').applyOptions({ visible: !noOv });
   document.getElementById('isess')!.hidden = !deriv;
   document.getElementById('irange')!.hidden = !deriv;
   document.getElementById('ilg-ov')!.textContent = ovFut ? '台指期（左軸）' : '加權（左軸）';
@@ -930,6 +950,8 @@ function bind(el: HTMLElement) {
     const t = ev.target as HTMLElement;
     const exp = t.closest<HTMLElement>('[data-exp]')?.dataset.exp;
     if (exp) { toggleExp(exp); return; }
+    const fsec = t.closest<HTMLElement>('[data-fsec]')?.dataset.fsec;
+    if (fsec != null) { toggleFutSec(Number(fsec)); return; }
     const rm = t.closest<HTMLElement>('[data-rm]')?.dataset.rm;
     if (rm) { store.update(() => { const g = curGroup(); if (g) g.codes = g.codes.filter((c) => c !== rm); }); return; }
     const c = t.closest<HTMLElement>('[data-code]')?.dataset.code;
@@ -1069,7 +1091,7 @@ export const stocksPage: Page = {
     hub.releaseAll(OWNER_WL);
     hub.releaseAll(OWNER_CUR);
     hub.releaseAll(OWNER_EXP);
-    expCenter.clear(); tmfNear = null; optExp = [];
+    expCenter.clear(); futItems = []; optExp = [];
     account.unuse('stocks');
     wlSubs = new Set();
     contract = null; code = '';

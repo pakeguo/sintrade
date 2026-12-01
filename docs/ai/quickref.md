@@ -29,7 +29,7 @@
 | --- | --- |
 | `resolve(code, sec?)` | 代碼 → 合約；類別猜法 `nav.guessType(code)`（數字＝STK、`TXFL6` 形式＝FUT、其餘＝OPT） |
 | `contractInfo(c)` | 名稱、參考價、漲跌停（選擇權漲跌停在 DEMO 不合理，下單頁有 `limitsSane()` 保護） |
-| `futuresList(root)` | 各月份期貨；近月＝`isLive(delivery_date)` 且最早到期。報價頁期貨頁籤商品清單 `products.ts` `FUT_GROUPS`，簡稱 `nav.FUT_NAME`；代碼判斷 `guessType`（`T5FL6` 這種含數字的 root 也算期貨） |
+| `futuresList(root)` | 各月份期貨；近月＝`isLive(delivery_date)` 且最早到期。報價頁期貨頁籤與分析頁期權欄的商品清單 `core/futlist.ts`（`FUT_GROUPS`、`loadFutList()`），簡稱 `nav.FUT_NAME`；代碼判斷 `guessType`（`T5FL6` 這種含數字的 root 也算期貨） |
 | `optionRoots()`／`optionChain(root)` | 選擇權；整理好的到期清單用 `core/optchain.ts` 的 `loadTxoExpiries()`、`rowsOf()`、`synthetic()`、`computeMetrics()` |
 | `kbars(c, start, end)` | **只有 1 分 K**，以結束時間標記；K 線／技術分析一律走 `core/bars.ts` 的 `buildBars()`（1000 根、IndexedDB 快取、最多畫 `MAX_BARS`=2000，#20、#25） |
 | `ticksDay(c, date)` | 某日全部逐筆（大單統計） |
@@ -86,7 +86,7 @@
 
 ## 6. localStorage 鍵（前綴 `mw.`）
 
-`page` 目前頁｜`names` 股票名稱快取｜`store` 自選群組（轉接站同步）｜`stkCode stkMode stkUnit stkTog stkGroup stkExpOpen` 分析頁｜`taCfg` 技術指標｜`tdCode tdCond tdFCond tdTif` 下單頁｜`simOrders` 模擬委託｜`fopFee` 期權手續費｜`acctF acctFLock` 期權帳務快取／鎖｜`expiryRoot range` 期權頁｜`pcExpiry pcRange pdTab pkTab pkCat` 報價頁｜`sectorsClose sectorWeights weights` 熱力圖｜`catalog` 股票目錄（7 天）。IndexedDB `mw-bars`：K 棒歷史。
+`page` 目前頁｜`names` 股票名稱快取｜`store` 自選群組（轉接站同步）｜`stkCode stkMode stkUnit stkTog stkGroup stkExpOpen stkFutClosed` 分析頁｜`taCfg` 技術指標｜`tdCode tdCond tdFCond tdTif` 下單頁｜`simOrders` 模擬委託｜`fopFee` 期權手續費｜`acctF acctFLock` 期權帳務快取／鎖｜`expiryRoot range` 期權頁｜`pcExpiry pcRange pdTab pkTab pkCat` 報價頁｜`sectorsClose sectorWeights weights` 熱力圖｜`catalog` 股票目錄（7 天）。IndexedDB `mw-bars`：K 棒歷史。
 緊急重設：網址加 `?reset=1`（清分析／下單頁狀態與 K 棒快取，#25）。
 
 ## 7. 測試與預覽
