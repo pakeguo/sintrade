@@ -388,6 +388,7 @@ function renderDetail(m: Metrics) {
 // ───────────────────────── 主迴圈 ─────────────────────────
 let lastRecenter = 0;
 function frame() {
+  if (!mounted) return;   // 切走頁面時可能還有一個排好的重畫，不檢查會對已移除的元素寫入（pitfalls #34）
   const now = performance.now();
   if (dirty && !pointerHeld()) {
     dirty = false;

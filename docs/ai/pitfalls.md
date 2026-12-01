@@ -308,6 +308,12 @@ DEMO 預設有期權部位，所以測試沒觸發。
   （一次請求最多約 500 檔，不占訂閱）；檔數選單增加 ±30、±50、全部。遠檔列加 title 提示。訂閱數反而比原本 ±18 時更少。
 - DEMO 會把目前訂閱數寫到 `globalThis.__subs`（測試用）。
 
+## 34. 切換頁籤時偶發「Cannot set properties of null (setting 'innerHTML')」
+
+- 根因：期權頁 `frame()` 沒有在開頭檢查 `mounted`；切走頁面時若剛好有一個 `setTimeout → requestAnimationFrame` 排好的重畫，
+  會對已移除的元素寫入。點擊測試偶爾抓到（時間差才會發生）。
+- 解法：所有頁面的 `frame()` 開頭都要 `if (!mounted) return;`（其他頁面原本就有）。
+
 ## 8. IV 與 e-Leader 不同（不是 bug）
 
 - 價格已與 e-Leader 比對一致。差異來自算法：

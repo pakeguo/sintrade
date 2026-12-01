@@ -16,7 +16,7 @@ async function slowClick(p, sel) {
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1920, height: 912 } });
-  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  const errs = []; p.on('pageerror', e => errs.push(e.message + ' @ ' + String(e.stack || '').split('\n').slice(1, 3).map((x) => x.trim()).join(' | ')));
   const res = {};
   // 1. 期權頁：點 T 字報價的價格 → 右側明細要換成該合約
   await p.goto('http://localhost:5173/?demo=1#/options'); await p.waitForTimeout(4000);

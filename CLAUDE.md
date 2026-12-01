@@ -7,6 +7,7 @@
 | 檔案 | 內容 |
 | --- | --- |
 | `docs/ai/README.md` | 專案概況、目前架構、使用者環境 |
+| `docs/ai/quickref.md` | **常用機制速查**：行情訂閱（上限、五檔正規化）、資料查詢、帳務（期權固定時段＋閘門）、模擬下單、共用元件、localStorage 鍵、測試與 DEMO 旗標 |
 | `docs/ai/pitfalls.md` | **踩過的坑與根因（必讀）**：期貨換月、部署、server 連線、Windows 環境 |
 | `docs/ai/decisions.md` | 已確定的設計決策與理由 |
 | `docs/ai/requirements.md` | 使用者需求與待確認問題（全面看盤軟體規劃） |
