@@ -2,7 +2,7 @@
 // 加入的對象＝自選群組（store.groups，電腦手機同步）
 import { catalog, industryName } from '../core/catalog';
 import { hub } from '../core/hub';
-import { openTA } from '../core/nav';
+import { derivName, known, openTA } from '../core/nav';
 import { store } from '../core/store';
 import { cls, esc, fin, fmt, fmtP, LS, sign } from '../core/util';
 import { loadInst } from '../core/inst';
@@ -40,7 +40,7 @@ export class Picker {
 
   /** defaultTarget：目前所在的自訂頁籤（固定頁籤時為 null → 用第一個群組） */
   constructor(private host: HTMLElement, defaultTarget: string | null) {
-    this.target = defaultTarget ?? store.data.groups[0]?.id ?? '';
+    this.target = defaultTarget ?? LS.get('pkTarget') ?? store.data.groups[0]?.id ?? '';
     host.innerHTML = `
       <div class="pk-search"><input id="pk-q" placeholder="搜尋股票：代碼或名稱，Enter 加入" autocomplete="off">
         <div id="pk-sug" class="pk-sug" hidden></div></div>
@@ -66,7 +66,7 @@ export class Picker {
       else { this.add(el.dataset.code!); q.value = ''; this.suggest(''); }
     });
     host.querySelector('#pk-open')!.addEventListener('click', () => this.openModal());
-    host.querySelector('#pk-target')!.addEventListener('change', (e) => { this.target = (e.target as HTMLSelectElement).value; this.renderModal(); });
+    host.querySelector('#pk-target')!.addEventListener('change', (e) => { this.target = (e.target as HTMLSelectElement).value; LS.set('pkTarget', this.target); this.renderModal(); });
     this.offs.push(catalog.on(() => this.renderStatus()), store.on(() => { this.renderTargets(); this.renderModal(); }));
     this.renderStatus();
   }
@@ -79,11 +79,16 @@ export class Picker {
   private group() { return store.data.groups.find((g) => g.id === this.target) ?? store.data.groups[0]; }
   private has(code: string) { return !!this.group()?.codes.includes(code); }
 
-  private add(code: string) {
+  private add(code: string, label = this.label(code)) {
     const g = this.group();
-    if (!g || g.codes.includes(code)) { this.flash(`${this.label(code)} 已在「${g?.name ?? ''}」`); return; }
+    if (!g || g.codes.includes(code)) { this.flash(`${label} 已在「${g?.name ?? ''}」`); return; }
     store.update(() => { g.codes.push(code); });
-    this.flash(`已加入「${g.name}」：${this.label(code)}`);
+    this.flash(`已加入「${g.name}」：${label}`);
+  }
+  /** 從 T 字報價加入期貨／選擇權（合約記在 nav.known，名稱用簡稱） */
+  addContract(c: Contract) {
+    known.set(c.code, c);
+    this.add(c.code, derivName(c) ?? c.code);
   }
   private toggle(code: string) {
     const g = this.group();

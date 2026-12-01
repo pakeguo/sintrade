@@ -102,6 +102,25 @@ async function instLatestData() {
   }
   throw new Error('最近 10 天都查不到三大法人資料');
 }
+// ── 臺指選擇權未平倉口數（期交所開放資料，前一交易日盤後）──────────
+// 回傳 { date:'YYYYMMDD', rows:[[契約月週別, 履約價, 'C'|'P', 未平倉, 結算價]] }（只取 TXO、一般交易時段）
+let oiCache = null; // { at, data }
+async function oiData() {
+  if (oiCache && Date.now() - oiCache.at < 30 * 60_000) return oiCache.data;
+  const all = await getJSON('https://openapi.taifex.com.tw/v1/DailyMarketReportOpt');
+  const rows = [];
+  let date = '';
+  for (const r of all) {
+    if (r.Contract !== 'TXO' || r.TradingSession !== '一般') continue;
+    date = r.Date || date;
+    rows.push([String(r['ContractMonth(Week)']).trim(), Number(r.StrikePrice), r.CallPut === '買權' ? 'C' : 'P', n(r.OpenInterest), n(r.SettlementPrice)]);
+  }
+  if (!rows.length) throw new Error('期交所沒有回傳臺指選擇權資料');
+  const data = { date, rows };
+  oiCache = { at: Date.now(), data };
+  return data;
+}
+
 // 從 shioaji server（127.0.0.1:8080/apps/mywatch/）開啟的頁面也能呼叫：只允許本機來源跨站讀取
 const localOrigin = (o) => /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(o || '');
 
@@ -211,6 +230,16 @@ const server = http.createServer((req, res) => {
     instLatestData()
       .then((d) => send(res, 200, JSON.stringify(d), 'application/json', cors))
       .catch((e) => send(res, 502, JSON.stringify({ message: '抓取證交所／櫃買資料失敗：' + e.message }), 'application/json', cors));
+    return;
+  }
+
+  // 臺指選擇權未平倉（唯讀、只給本機）
+  if (path === '/mw/oi' && isLocal(ip)) {
+    const cors = localOrigin(req.headers.origin) ? { 'Access-Control-Allow-Origin': req.headers.origin, Vary: 'Origin' } : {};
+    if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', { ...cors, 'Access-Control-Allow-Methods': 'GET' });
+    oiData()
+      .then((d) => send(res, 200, JSON.stringify(d), 'application/json', cors))
+      .catch((e) => send(res, 502, JSON.stringify({ message: '抓取期交所資料失敗：' + e.message }), 'application/json', cors));
     return;
   }
 

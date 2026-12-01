@@ -19,6 +19,7 @@ import type { Page } from './pages/page';
 import { productsPage } from './pages/products';
 import { stocksPage } from './pages/stocks';
 import { tradePage } from './pages/trade';
+import { startPruneExpired } from './core/watchprune';
 
 const PAGES: Page[] = [overviewPage, productsPage, stocksPage, optionsPage, tradePage, accountPage];
 let current: Page | null = null;
@@ -78,6 +79,7 @@ async function boot() {
   clock();
 
   const { fellBackToDemo } = await hub.init();
+  startPruneExpired();   // 關注清單裡到期的期貨／選擇權自動下架（core/watchprune.ts）
   $('banner').hidden = !fellBackToDemo;
   const envEl = $('env');
   envEl.textContent = { sim: '模擬環境', prod: '正式環境', demo: 'DEMO 假資料' }[hub.env];

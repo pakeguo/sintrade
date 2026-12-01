@@ -4,13 +4,17 @@
 //   雙擊小卡、點 T 字報價的價格 → openTA()：跳到分析頁（個股開 K 線、期貨／選擇權開盤中走勢）
 import { account } from '../core/account';
 import { hub, keyOf } from '../core/hub';
-import { openTA } from '../core/nav';
+import { derivName, guessType, known, openTA } from '../core/nav';
+import { type Expiry, fair, loadTxoExpiries, rowsOf, synthetic } from '../core/optchain';
+import { loadOI, oiDate, oiError, oiOf } from '../core/oi';
+import { pruneExpired } from '../core/watchprune';
+import { delta as bsDelta, impliedVol, yearsToExpiry } from '../bs';
 import { store } from '../core/store';
 import { cls, esc, fin, fmt, fmtP, isLive, LS, sign, pointerHeld } from '../core/util';
 import { TChain } from '../ui/tchain';
 import { Picker } from '../ui/picker';
 import { catalog } from '../core/catalog';
-import type { Contract } from '../types';
+import type { Contract, OptContract } from '../types';
 import type { Page } from './page';
 
 const OWNER = 'products';
@@ -41,11 +45,43 @@ let futList: (Contract & { name?: string; delivery_month?: string })[] = [];
 const contracts = new Map<string, Contract>();
 
 async function stk(code: string): Promise<Contract> {
-  const hit = contracts.get(code);
-  if (hit) return hit;
-  const c = await hub.be.resolve(code, 'STK').catch(() => ({ security_type: 'STK', exchange: 'TSE', code } as Contract));
+  const hit = contracts.get(code) ?? known.get(code);
+  if (hit) { contracts.set(code, hit); return hit; }
+  // 自選頁籤也可以放期貨／選擇權（從 T 字報價的「＋」加入）
+  const ty = guessType(code);
+  const c = await hub.be.resolve(code, ty).catch(() => ({ security_type: ty, exchange: ty === 'STK' ? 'TSE' : 'TAIFEX', code } as Contract));
   contracts.set(code, c);
   return c;
+}
+
+// ───────── 選擇權小卡：IV／Delta／未平倉 ─────────
+let expiries: Expiry[] = [];
+let expiriesAt = 0;
+async function refreshOptData() {
+  const opts = items.map((i) => i.c).filter((c): c is OptContract => c.security_type === 'OPT');
+  if (!opts.length) return;
+  if (Date.now() - expiriesAt > 10 * 60_000) { expiries = await loadTxoExpiries().catch(() => expiries); expiriesAt = Date.now(); }
+  // 每個到期日抓價平附近幾檔的快照，算合成期貨（IV／Delta 的標的價）
+  const F0 = hub.quotes.get(hub.futKey)?.last ?? hub.idx?.close ?? NaN;
+  const need: OptContract[] = [];
+  for (const e of new Set(opts.map(expiryOf).filter((e): e is Expiry => !!e))) {
+    const rows = rowsOf(e);
+    const i = rows.findIndex((r) => r.k >= F0);
+    for (const r of rows.slice(Math.max(0, i - 3), i + 4)) for (const o of [r.c, r.p]) if (o) need.push(o);
+  }
+  if (need.length) hub.loadSnapshots(need);
+  loadOI().then(() => { dirty = true; });
+}
+const expiryOf = (o: OptContract) => expiries.find((e) => e.root === o.root && e.date === o.delivery_date);
+function optStats(o: OptContract) {
+  const e = expiryOf(o);
+  const F = e ? synthetic(rowsOf(e)) : hub.quotes.get(hub.futKey)?.last ?? NaN;
+  const T = yearsToExpiry(o.delivery_date);
+  const px = fair(o.code);
+  const iv = fin(px) && fin(F) ? impliedVol(px, F, o.strike, T, o.right) : NaN;
+  const d = fin(iv) ? bsDelta(F, o.strike, T, iv, o.right) : NaN;
+  const days = Math.max(0, Math.ceil(T * 365));
+  return { F, iv, d, days, oi: oiOf(o) };
 }
 
 /** 微台近月＋次月（結算後自動換月，pitfalls #1） */
@@ -71,7 +107,10 @@ async function buildItems() {
     next = futList.map((f, i) => ({ c: f, name: `微台 ${Number((f.delivery_month ?? '').slice(4, 6)) || ''}月${i === 0 ? '（近月）' : '（次月）'}` }));
   } else {
     const g = store.data.groups.find((x) => x.id === tab);
-    next = await Promise.all((g?.codes ?? []).map(async (code) => ({ c: await stk(code), name: account.nameOf(code), removable: true })));
+    next = await Promise.all((g?.codes ?? []).map(async (code) => {
+      const c = await stk(code);
+      return { c, name: c.security_type === 'STK' ? account.nameOf(code) : derivName(c) ?? code, removable: true };
+    }));
   }
   if (!mounted) return;
   const want = new Set(next.map((i) => keyOf(i.c)));
@@ -80,6 +119,7 @@ async function buildItems() {
   for (const it of next) hub.acquire(OWNER, it.c, ['Tick', 'BidAsk']);
   items = next;
   if (fresh.length) hub.loadSnapshots(fresh.map((i) => i.c));
+  if (fresh.some((i) => i.c.security_type === 'OPT')) refreshOptData();
   dirty = true;
 }
 
@@ -99,7 +139,33 @@ function renderTabs() {
       : `<span class="muted">${account.state.ready && !account.state.sAccount ? 'API Key 尚未綁定證券帳戶' : '證券庫存自動帶入'}</span>`;
 }
 
+/** 選擇權小卡：價格、漲跌、量、未平倉（前一交易日）、IV、Delta、買賣價、剩餘天數 */
+function optCard(it: Item) {
+  const o = it.c as OptContract;
+  const x = hub.quotes.get(o.code);
+  const last = x?.last ?? NaN, ref = x?.ref ?? NaN, ch = last - ref, pct = (ch / ref) * 100;
+  const bid = x?.bids[0]?.[0] ?? x?.snapBid ?? NaN, ask = x?.asks[0]?.[0] ?? x?.snapAsk ?? NaN;
+  const fl = x && performance.now() - x.flash < 700 ? (x.dir > 0 ? ' fu' : ' fd') : '';
+  const st = optStats(o);
+  const itm = fin(st.F) ? (o.right === 'C' ? st.F > o.strike : st.F < o.strike) : null;
+  const tint = !fin(pct) ? '' : pct > 0 ? 'tint-up' : pct < 0 ? 'tint-dn' : '';
+  return `<div class="qc qc-opt ${tint}" data-key="${esc(o.code)}" ${it.removable ? 'draggable="true"' : ''}>
+    <div class="qc-h" title="${esc(it.name)}　${esc(o.code)}"><b>${o.strike} ${o.right === 'C' ? '買權' : '賣權'}</b><small>${o.root === 'TXO' ? '月選' : '週選'} ${o.delivery_date.slice(5).replace('-', '/')}</small>
+      ${it.removable ? `<button class="qc-x" data-rm="${esc(o.code)}" title="移除">×</button>` : ''}</div>
+    <div class="qc-p ${cls(ch)}${fl}">${fmtP(last)}</div>
+    <div class="qc-c ${cls(ch)}">${sign(ch, Math.abs(ch) < 10 ? 1 : 0)}　${fin(pct) ? sign(pct, 1) + '%' : ''}
+      ${itm === null ? '' : `<em class="qc-itm ${itm ? 'in' : ''}">${itm ? '價內' : '價外'}</em>`}</div>
+    <div class="qc-row"><span>量</span><b>${x && x.vol ? fmt(x.vol) : '—'}<small> 口</small></b>
+      <span title="期交所前一交易日盤後資料${oiDate() ? `（${oiDate()}）` : ''}${oiError ? '：' + esc(oiError) : ''}">未平倉</span><b>${fin(st.oi) ? fmt(st.oi) : '—'}</b></div>
+    <div class="qc-row"><span>IV</span><b>${fin(st.iv) ? (st.iv * 100).toFixed(1) + '%' : '—'}</b>
+      <span>Delta</span><b>${fin(st.d) ? st.d.toFixed(2) : '—'}</b></div>
+    <div class="qc-ba"><span class="b">買 <b>${fmtP(bid)}</b></span><span class="a">賣 <b>${fmtP(ask)}</b></span></div>
+    <div class="qc-foot muted">剩 ${st.days} 天　${o.delivery_date.slice(5).replace('-', '/')} 結算</div>
+  </div>`;
+}
+
 function card(it: Item) {
+  if (it.c.security_type === 'OPT') return optCard(it);
   const k = keyOf(it.c);
   const x = hub.quotes.get(k);
   const last = x?.last ?? NaN, ref = x?.ref ?? NaN, ch = last - ref, pct = (ch / ref) * 100;
@@ -239,7 +305,7 @@ export const productsPage: Page = {
     bind(el);
     account.use(OWNER);
     renderTabs();
-    chain = new TChain(document.getElementById('pd-chain')!);
+    chain = new TChain(document.getElementById('pd-chain')!, (o) => picker?.addContract(o));
     picker = new Picker(document.getElementById('pd-search')!, store.data.groups.some((g) => g.id === tab) ? tab : null);
     catalog.ensure(); // 背景建立股票名稱索引（已有且未過期就略過）
     cleanups.push(hub.on('change', () => { dirty = true; }));
@@ -252,6 +318,10 @@ export const productsPage: Page = {
       if (tab === 'fut' && futList.map((f) => f.code).join() !== before) setTab('fut');
     }, 60_000);
     cleanups.push(() => clearInterval(t));
+    // 選擇權小卡：IV／Delta 需要的價平快照與未平倉資料
+    const to = setInterval(refreshOptData, 15_000);
+    cleanups.push(() => clearInterval(to));
+    pruneExpired().catch(() => undefined);   // 到期的期貨／選擇權自動下架
     store.load();
     buildItems();
     frame();

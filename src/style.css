@@ -794,3 +794,10 @@ table.chain { width: 100%; border-collapse: collapse; }
 .sc-act { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .sc-act .sc-main { background: var(--accent); color: #1a1405; border-color: var(--accent); font-weight: 700; }
 .sc-msg { margin-left: 4px; font-size: 13px; }
+/* 報價頁 T 字報價「＋」加入關注、選擇權小卡 */
+.chain td.px .op-add { visibility: hidden; padding: 0 4px; margin: 0 3px; font-size: 11px; line-height: 16px; border-radius: 4px; }
+.chain tr:hover td.px .op-add { visibility: visible; }
+.chain td.px .op-add:hover { background: var(--accent); color: #1a1405; }
+.qc-itm { font-style: normal; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.qc-itm.in { color: var(--accent); border-color: var(--accent); }
+.qc-foot { font-size: 11px; margin-top: 2px; }

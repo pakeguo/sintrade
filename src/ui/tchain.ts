@@ -9,6 +9,8 @@ import type { OptContract } from '../types';
 
 /** 報價頁 T 字報價即時訂閱的檔數（與期權頁同時開時也不會超過訂閱上限） */
 const TC_LIVE = 10;
+/** 價格旁的「＋」：加入關注清單（滑鼠移到該列才出現） */
+const addBtn = (code: string) => `<button class="op-add" data-add="${code}" title="加入關注清單">＋</button>`;
 const OWNER = 'tchain';
 
 export class TChain {
@@ -29,7 +31,8 @@ export class TChain {
   private intervals: ReturnType<typeof setInterval>[] = [];
   private offs: (() => void)[] = [];
 
-  constructor(private host: HTMLElement) {
+  /** onAdd：價格旁「＋」加入關注清單（報價頁傳入，加到目前的自訂頁籤） */
+  constructor(private host: HTMLElement, private onAdd?: (o: OptContract) => void) {
     host.innerHTML = `
       <div class="tc-chips" id="tc-chips"><span class="muted">載入結算日…</span></div>
       <div class="tc-kpi" id="tc-kpi"></div>
@@ -50,6 +53,8 @@ export class TChain {
       if (ex && ex !== this.cur) this.select(ex);
     });
     host.querySelector('#tc-body')!.addEventListener('click', (e) => {
+      const add = (e.target as HTMLElement).closest<HTMLElement>('[data-add]')?.dataset.add;
+      if (add) { const o = this.cur?.list.find((x) => x.code === add); if (o) this.onAdd?.(o); return; }
       const code = (e.target as HTMLElement).closest<HTMLElement>('[data-code]')?.dataset.code;
       const o = this.cur?.list.find((x) => x.code === code);
       if (o) openTA(o);
@@ -165,7 +170,7 @@ export class TChain {
       const cells = [
         `<td class="vol ${right}${wall}"><i style="width:${(v / maxV) * 100}%"></i><span>${fmtVol(v)}</span></td>`,
         `<td class="chg ${cls(ch)}">${sign(ch, Math.abs(ch) < 10 && ch % 1 ? 1 : 0)}</td>`,
-        `<td class="px ${cls(ch)}${fl}" data-code="${esc(o.code)}" data-side="${right}">${fmtP(last)}</td>`,
+        `<td class="px ${cls(ch)}${fl}" data-code="${esc(o.code)}" data-side="${right}">${this.onAdd && right === 'C' ? addBtn(o.code) : ''}${fmtP(last)}${this.onAdd && right === 'P' ? addBtn(o.code) : ''}</td>`,
       ];
       return (right === 'C' ? cells : cells.reverse()).join('');
     };

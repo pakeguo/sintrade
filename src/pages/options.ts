@@ -4,7 +4,8 @@ import {
   type IChartApi, type ISeriesApi, type IPriceLine, type UTCTimestamp,
 } from 'lightweight-charts';
 import { yearsToExpiry } from '../bs';
-import { openTrade } from '../core/nav';
+import { known, openTrade } from '../core/nav';
+import { store } from '../core/store';
 import { bookHtml } from '../ui/book';
 import { hub, keyOf } from '../core/hub';
 import {
@@ -267,7 +268,18 @@ function renderChain(m: Metrics) {
 }
 
 /** 價格旁的「⚡」：帶這個選擇權到下單頁（模擬），滑鼠移到該列才顯示 */
-const goBtn = (code: string) => `<button class="op-go" data-trade="${code}" title="到下單頁（模擬）">⚡</button>`;
+const goBtn = (code: string) => `<button class="op-go" data-trade="${code}" title="到下單頁（模擬）">⚡</button><button class="op-go" data-add="${code}" title="加入關注清單（報價頁）">＋</button>`;
+
+/** 「＋」：加到報價頁上次選的群組（沒有就第一個群組），到期會自動下架（core/watchprune.ts） */
+function addToWatch(o: OptContract, btn: HTMLElement) {
+  const gs = store.data.groups;
+  const g = gs.find((x) => x.id === LS.get('pkTarget')) ?? gs[0];
+  if (!g) return;
+  known.set(o.code, o);
+  if (!g.codes.includes(o.code)) store.update(() => { g.codes.push(o.code); });
+  btn.textContent = '✓'; btn.title = `已加入「${g.name}」`;
+  setTimeout(() => { btn.textContent = '＋'; }, 1500);
+}
 
 const fline = (F: number) => {
   const n = compactMq.matches ? 3 : 5;
@@ -449,6 +461,8 @@ function bind() {
   $('chain-body').addEventListener('click', (ev) => {
     const go = (ev.target as HTMLElement).closest<HTMLElement>('[data-trade]')?.dataset.trade;
     if (go) { const o = cur?.list.find((x) => x.code === go); if (o) openTrade(o); return; }
+    const addEl = (ev.target as HTMLElement).closest<HTMLElement>('[data-add]');
+    if (addEl) { const o = cur?.list.find((x) => x.code === addEl.dataset.add); if (o) addToWatch(o, addEl); return; }
     const td = (ev.target as HTMLElement).closest('tr')?.querySelector<HTMLElement>(
       `td.px[data-side="${(ev.target as HTMLElement).closest<HTMLElement>('td')?.dataset.side ?? 'C'}"]`);
     const code = td?.dataset.code;

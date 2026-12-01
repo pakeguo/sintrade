@@ -35,6 +35,7 @@
 | `ticksDay(c, date)` | 某日全部逐筆（大單統計） |
 | `scanner(type, true, n)` | 排行；**ascending:true 才是由大到小**；收盤後常為空 → 改用全市場快照排序 |
 | `stockList()` | 全部股票代碼（名稱用 `core/catalog.ts`） |
+| 選擇權未平倉 | `core/oi.ts` `loadOI()`／`oiOf(o)`：期交所前一交易日資料，經轉接站 `/mw/oi`；契約月週別 `monthWeekOf(o)`（月選 YYYYMM、週三 W、週五 F＋第幾週） |
 | 法人買賣超 | `core/inst.ts` `loadInst()`：經轉接站 `/mw/inst`（同網域失敗再打 `http://localhost:5180`），證交所／櫃買沒開 CORS（#21） |
 
 - 所有請求在 `req()` 都有逾時（kbars/ticks 90 秒、其他 30 秒，#24）。
