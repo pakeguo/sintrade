@@ -11,6 +11,7 @@ import { hub, keyOf } from '../core/hub';
 import { type Expiry, fair, rowsOf, synthetic } from '../core/optchain';
 import { cls, esc, fin, fmt, fmtP, sign, tpeNow, tpeToday, pointerHeld } from '../core/util';
 import { FEE, monthFees } from '../core/fees';
+import { openShareModal, renderShareCard } from '../ui/sharecard';
 import type { Page } from './page';
 
 const OWNER = 'account-page';
@@ -38,6 +39,7 @@ const TEMPLATE = `
       <span class="ct-r rl-ctl">
         <button data-r="today">今日</button><button data-r="week">本週</button><button data-r="month">本月</button><button data-r="year">今年</button>
         <input type="date" id="rl-b"> ～ <input type="date" id="rl-e">
+        <button id="rl-share" class="rl-share" title="把這段期間的成交損益明細做成圖卡（適合 LINE）">分享</button>
       </span></div>
     <div id="ac-realized"></div>
   </div>
@@ -296,7 +298,10 @@ function initFeeMonths() {
 
 // ───────── 已實現損益（自選期間） ─────────
 let rlSeq = 0;
+/** 最近一次查到的已實現損益（分享圖卡用，跟著目前選的期間） */
+let rlLast: { b: string; e: string; rows: Awaited<ReturnType<typeof account.queryRealized>> } | null = null;
 async function loadRealized() {
+  rlLast = null;
   const b = (document.getElementById('rl-b') as HTMLInputElement).value;
   const e = (document.getElementById('rl-e') as HTMLInputElement).value;
   const el = document.getElementById('ac-realized')!;
@@ -307,6 +312,7 @@ async function loadRealized() {
     if (!account.state.ready) await account.refresh();
     const rows = await account.queryRealized(b, e);
     if (seq !== rlSeq || !mounted) return;
+    rlLast = { b, e, rows };
     const byDay = new Map<string, number>();
     for (const r of rows) byDay.set(r.date, (byDay.get(r.date) ?? 0) + r.pnl);
     const days = [...byDay.entries()].sort((x, y) => x[0].localeCompare(y[0]));
@@ -333,6 +339,26 @@ async function loadRealized() {
   } catch (err) {
     if (seq === rlSeq) el.innerHTML = `<div class="note">查詢失敗：${esc(String((err as Error)?.message ?? err))}</div>`;
   }
+}
+
+/** 分享：用目前選的期間（今日／本週／本月／今年／自訂）產生損益圖卡 */
+function shareRealized() {
+  if (!rlLast) { alert('損益還在查詢中，請稍候再按分享'); return; }
+  const { b, e, rows } = rlLast;
+  const r = document.querySelector<HTMLElement>('.rl-ctl button.on[data-r]')?.dataset.r;
+  const label = ({ today: '今日', week: '本週', month: '本月', year: '今年' } as Record<string, string>)[r ?? ''] ?? '自訂期間';
+  const byDay = new Map<string, number>();
+  for (const x of rows) byDay.set(x.date, (byDay.get(x.date) ?? 0) + x.pnl);
+  const d = (x: string) => x.replace(/-/g, '/');
+  const cv = renderShareCard({
+    title: `已實現損益・${label}`,
+    range: b === e ? d(b) : `${d(b)} – ${d(e)}`,
+    total: rows.reduce((a, x) => a + x.pnl, 0),
+    winDays: [...byDay.values()].filter((v) => v > 0).length, days: byDay.size,
+    rows: rows.map((x) => ({ date: x.date, name: account.nameOf(x.code), code: x.code, qty: x.quantity, pnl: x.pnl })),
+    note: '證券帳戶成交（期權帳務暫停查詢）',
+  });
+  openShareModal(cv, `損益_${label}_${b}${b === e ? '' : '_' + e}.png`);
 }
 
 function setRange(r: string) {
@@ -385,6 +411,7 @@ export const accountPage: Page = {
     cleanups.push(() => window.removeEventListener('resize', onResize));
     const t = setInterval(loadChainSnapshots, 15_000);
     cleanups.push(() => clearInterval(t));
+    el.querySelector('#rl-share')!.addEventListener('click', (ev) => { ev.stopPropagation(); shareRealized(); });
     el.querySelector('.rl-ctl')!.addEventListener('click', (ev) => {
       const r = (ev.target as HTMLElement).closest<HTMLElement>('button')?.dataset.r;
       if (r) setRange(r);
