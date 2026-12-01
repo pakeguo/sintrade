@@ -7,6 +7,8 @@ import { cls, esc, fin, fmt, fmtP, fmtVol, isLive, LS, scrollRowToCenter, sign, 
 import { yearsToExpiry } from '../bs';
 import type { OptContract } from '../types';
 
+/** 報價頁 T 字報價即時訂閱的檔數（與期權頁同時開時也不會超過訂閱上限） */
+const TC_LIVE = 10;
 const OWNER = 'tchain';
 
 export class TChain {
@@ -14,6 +16,12 @@ export class TChain {
   private cur: Expiry | null = null;
   private visible: OptContract[] = [];
   private center = NaN;
+  private live: OptContract[] = [];   // 即時訂閱的（價平上下 TC_LIVE 檔）
+  private refreshFar() {
+    const ls = new Set(this.live.map((o) => o.code));
+    const far = this.visible.filter((o) => !ls.has(o.code));
+    if (far.length) hub.loadSnapshots(far);
+  }
   private range = Number(LS.get('pcRange') ?? 8);
   private dirty = true;
   private alive = true;
@@ -29,7 +37,7 @@ export class TChain {
         <tr class="sidehead"><th colspan="3" class="up">買權 CALL</th><th></th><th colspan="3" class="down">賣權 PUT</th></tr>
         <tr><th>成交量</th><th>漲跌</th><th>成交</th><th>履約價</th><th>成交</th><th>漲跌</th><th>成交量</th></tr>
       </thead><tbody id="tc-body"><tr><td colspan="7" class="empty">載入中…</td></tr></tbody></table></div>
-      <div class="tc-foot"><span>檔數 <select id="tc-range"><option>6</option><option>8</option><option>10</option><option>12</option></select></span>
+      <div class="tc-foot"><span>檔數 <select id="tc-range"><option>6</option><option>8</option><option>10</option><option>12</option><option>18</option><option>30</option><option value="999">全部</option></select></span>
         <button id="tc-center">置中價平</button><span class="muted">點價格看技術分析</span></div>`;
     (host.querySelector('#tc-range') as HTMLSelectElement).value = String(this.range);
     host.querySelector('#tc-range')!.addEventListener('change', (e) => {
@@ -48,6 +56,7 @@ export class TChain {
     });
     this.offs.push(hub.on('change', () => { this.dirty = true; }));
     this.intervals.push(setInterval(() => { if (this.cur) hub.loadSnapshots(this.cur.list); }, 15_000));
+    this.intervals.push(setInterval(() => { if (this.range > TC_LIVE) this.refreshFar(); }, 5_000));
     this.intervals.push(setInterval(() => this.roll(), 60_000));
     this.load();
     this.frame();
@@ -108,11 +117,15 @@ export class TChain {
       if (Math.abs(ci - i) < 3) return;
     }
     this.center = all[i].k;
-    const next = all.slice(Math.max(0, i - this.range), i + this.range + 1).flatMap((r) => [r.c, r.p].filter(Boolean) as OptContract[]);
-    const want = new Set(next.map((o) => o.code));
-    for (const o of this.visible) if (!want.has(o.code)) hub.release(OWNER, o, ['Tick', 'BidAsk']);
-    for (const o of next) hub.acquire(OWNER, o, ['Tick', 'BidAsk']);
+    // 列出 range 檔，但只即時訂閱價平上下 LIVE 檔（訂閱上限約 200，pitfalls #33）；其餘用快照每 5 秒更新
+    const pick = (n: number) => all.slice(Math.max(0, i - n), i + n + 1).flatMap((r) => [r.c, r.p].filter(Boolean) as OptContract[]);
+    const next = pick(this.range), nextLive = pick(Math.min(this.range, TC_LIVE));
+    const want = new Set(nextLive.map((o) => o.code));
+    for (const o of this.live) if (!want.has(o.code)) hub.release(OWNER, o, ['Tick', 'BidAsk']);
+    for (const o of nextLive) hub.acquire(OWNER, o, ['Tick', 'BidAsk']);
     this.visible = next;
+    this.live = nextLive;
+    this.refreshFar();
     this.dirty = true;
   }
 

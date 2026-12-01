@@ -24,7 +24,10 @@ let expiries: Expiry[] = [];
 let cur: Expiry | null = null;
 let range = Number(LS.get('range') ?? 10);
 let center = NaN;                         // 目前 T 字報價的中心履約價
-let visible: OptContract[] = [];
+let visible: OptContract[] = [];   // 表格上列出的合約（可到全部履約價）
+let live: OptContract[] = [];      // 其中即時訂閱的（價平上下 LIVE 檔）；其餘用快照每 5 秒更新
+/** 即時訂閱只給價平上下 12 檔：每檔買權＋賣權 × 成交＋五檔＝4 個訂閱，12 檔約 100 個，shioaji 上限約 200（pitfalls #33） */
+const LIVE = 12;
 let selected: Contract | null = null;
 let selectedName = '';
 let dirty = true;
@@ -49,7 +52,8 @@ const TEMPLATE = `
     <div class="tools">
       <label id="range">檔數 <select>
         <option value="6">±6</option><option value="8">±8</option><option value="10">±10</option>
-        <option value="14">±14</option><option value="18">±18</option>
+        <option value="14">±14</option><option value="18">±18</option><option value="30">±30</option>
+        <option value="50">±50</option><option value="999">全部</option>
       </select></label>
       <button id="center-btn" title="快捷鍵 C">置中價平</button>
       <button id="fut-btn" title="快捷鍵 F">看台指期</button>
@@ -74,6 +78,7 @@ const TEMPLATE = `
         <span><i class="lg itm"></i>價內</span>
         <span><i class="lg wall"></i>最大量（壓力/支撐）</span>
         <span>點任一價格看走勢與五檔<span class="kbd">　←/→ 切換到期　C 置中</span></span>
+        <span class="muted">價平上下 12 檔即時，較遠的履約價每 5 秒更新</span>
       </div>
     </div>
     <aside class="detail">
@@ -96,12 +101,20 @@ async function loadExpiries() {
   cur = expiries.find((e) => e.root === saved) ?? expiries[0] ?? null;
 }
 
-async function setVisible(next: OptContract[]) {
-  const want = new Set(next.map((o) => o.code));
-  for (const o of visible) if (!want.has(o.code)) hub.release(OWNER, o, ['Tick', 'BidAsk']);
+async function setVisible(next: OptContract[], nextLive: OptContract[]) {
+  const want = new Set(nextLive.map((o) => o.code));
+  for (const o of live) if (!want.has(o.code)) hub.release(OWNER, o, ['Tick', 'BidAsk']);
   visible = next;
-  for (const o of next) hub.acquire(OWNER, o, ['Tick', 'BidAsk']);
+  live = nextLive;
+  for (const o of nextLive) hub.acquire(OWNER, o, ['Tick', 'BidAsk']);
+  refreshFar();
   dirty = true;
+}
+/** 列出但沒有即時訂閱的遠檔：用快照更新（一次最多約 500 檔，一個請求） */
+function refreshFar() {
+  const liveSet = new Set(live.map((o) => o.code));
+  const far = visible.filter((o) => !liveSet.has(o.code));
+  if (far.length) hub.loadSnapshots(far);
 }
 
 /** 以價平為中心挑出上下各 range 檔 */
@@ -120,8 +133,8 @@ async function recenter(force = false) {
     if (Math.abs(ci - i) < 3) return;   // 價平偏移 3 檔以上才重新置中，避免畫面跳動
   }
   center = k;
-  const slice = all.slice(Math.max(0, i - range), i + range + 1);
-  await setVisible(slice.flatMap((r) => [r.c, r.p].filter(Boolean) as OptContract[]));
+  const pick = (n: number) => all.slice(Math.max(0, i - n), i + n + 1).flatMap((r) => [r.c, r.p].filter(Boolean) as OptContract[]);
+  await setVisible(pick(range), pick(Math.min(range, LIVE)));
 }
 
 async function selectExpiry(e: Expiry) {
@@ -207,6 +220,7 @@ function renderChain(m: Metrics) {
   const body = $('chain-body');
   if (!cur || !visible.length) { body.innerHTML = '<tr><td colspan="11" class="empty">載入中…</td></tr>'; return; }
   const vset = new Set(visible.map((o) => o.code));
+  const lset = new Set(live.map((o) => o.code));
   const rs = rows().filter((r) => (r.c && vset.has(r.c.code)) || (r.p && vset.has(r.p.code)));
   const now = performance.now();
   const maxV = Math.max(1, ...rs.flatMap((r) => [r.c, r.p].map((o) => (o ? hub.quotes.get(o.code)?.vol ?? 0 : 0))));
@@ -241,7 +255,8 @@ function renderChain(m: Metrics) {
       return (right === 'C' ? cells : cells.reverse()).join('');
     };
     const itmC = fin(m.F) && r.k < m.F, itmP = fin(m.F) && r.k > m.F;
-    html += `<tr class="${isAtm ? 'atm' : ''}${inBand ? ' band' : ''}">`
+    const far = !((r.c && lset.has(r.c.code)) || (r.p && lset.has(r.p.code)));
+    html += `<tr class="${isAtm ? 'atm' : ''}${inBand ? ' band' : ''}${far ? ' far' : ''}"${far ? ' title="遠檔：快照每 5 秒更新"' : ''}>`
       + side(r.c, 'C').replace(/<td/g, `<td data-side="C"${itmC ? ' data-itm="1"' : ''}`)
       + `<td class="k">${fmt(r.k)}${isAtm ? '<em>價平</em>' : ''}</td>`
       + side(r.p, 'P').replace(/<td/g, `<td data-side="P"${itmP ? ' data-itm="1"' : ''}`)
@@ -474,6 +489,7 @@ export const optionsPage: Page = {
     frame();
     const timers = [
       setInterval(() => { if (cur) hub.loadSnapshots(cur.list); }, 15_000), // 全鏈成交量校正（P/C 比、壓力支撐）
+      setInterval(() => { if (range > LIVE) refreshFar(); }, 5_000),        // 遠檔（沒有即時訂閱）每 5 秒更新
       setInterval(rollExpiries, 60_000),
     ];
     cleanups.push(() => timers.forEach(clearInterval));
@@ -502,7 +518,7 @@ export const optionsPage: Page = {
     cleanups.splice(0).forEach((f) => f());
     hub.releaseAll(OWNER);
     hub.releaseAll(OWNER_SEL);
-    visible = [];
+    visible = []; live = [];
     center = NaN;
     chart?.remove();
     chart = null; candle = null; volS = null; refLine = null; lastBar = null;

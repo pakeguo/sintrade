@@ -468,11 +468,13 @@ export class DemoBackend implements Backend {
     const code = c.target_code ?? c.code;
     if (code.startsWith('TXF')) this.futAlias = code;
     this.subs.add(`${this.norm(code)}:${q}`);
+    (globalThis as unknown as { __subs?: number }).__subs = this.subs.size;   // 測試用：目前訂閱數
   }
   async unsubscribe(c: Contract, q: QuoteType) {
     const code = c.target_code ?? c.code;
     if (code.startsWith('TXF') && code !== this.futAlias) return; // 換月時舊月份退訂不影響新月份
     this.subs.delete(`${this.norm(code)}:${q}`);
+    (globalThis as unknown as { __subs?: number }).__subs = this.subs.size;
   }
 
   connect(h: Handlers) {
