@@ -12,6 +12,7 @@ import { type Expiry, fair, rowsOf, synthetic } from '../core/optchain';
 import { cls, esc, fin, fmt, fmtP, sign, tpeNow, tpeToday, pointerHeld } from '../core/util';
 import { FEE, monthFees } from '../core/fees';
 import { openShareModal, renderShareCard } from '../ui/sharecard';
+import { openStockDetail } from '../ui/stockdetail';
 import type { Page } from './page';
 
 const OWNER = 'account-page';
@@ -424,7 +425,7 @@ export const accountPage: Page = {
     }
     document.getElementById('ac-spos')!.addEventListener('click', (ev) => {
       const code = (ev.target as HTMLElement).closest<HTMLElement>('tr[data-code]')?.dataset.code;
-      if (code) location.hash = `#/stocks/${code}`;
+      if (code) openStockDetail(code);   // 庫存明細：成交時間軸＋損益（視窗內可再到分析頁）
     });
     setRange('month');
     initFeeMonths();

@@ -350,7 +350,9 @@ export class DemoBackend implements Backend {
     if (path === 'position_detail' && type === 'S') {
       const d = tpeNow().toISOString().slice(0, 8) + '03';
       return [{ date: d, code: '2330', quantity: 2, price: 1380, last_price: 1450, direction: 'Buy', fee: 3933, pnl: 0 },
-        { date: '2026-01-15', code: '2884', quantity: 10, price: 31.5, last_price: 30.2, direction: 'Buy', fee: 448, pnl: 0 }] as T;
+        { date: '2026-01-15', code: '2884', quantity: 4, price: 32, last_price: 30.2, direction: 'Buy', fee: 182, pnl: 0 },
+        { date: '2026-06-10', code: '2884', quantity: 3, price: 31.2, last_price: 30.2, direction: 'Buy', fee: 133, pnl: 0 },
+        { date: '2026-09-22', code: '2884', quantity: 3, price: 31.1, last_price: 30.2, direction: 'Buy', fee: 133, pnl: 0 }] as T;
     }
     if (path === 'settlements') {
       const t = tpeNow().toISOString().slice(0, 10);

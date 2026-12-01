@@ -56,6 +56,7 @@
 - 今日損益（`stockDayPnl`、`futDayPnl`、`totals()`）是程式計算（API 沒有）。
 - 期權部位代碼 → 實際合約：`account.mapped.get(p.code)`（`contract`、`kind`、`mult`）。
 - 手續費折讓：`core/fees.ts` `monthFees(YYYY-MM)`（證券；規則對過 8 月對帳單）。
+- 庫存明細（點證券庫存列）：`ui/stockdetail.ts` `openStockDetail(code)`；只查證券 `position_detail`（還在庫存的買進）＋期間 `profit_loss`（賣出），`unit: 'Share'`，若回傳仍是張（明細合計＝庫存張數）就 ×1000。
 
 ## 4. 下單（只有模擬）
 
@@ -77,6 +78,7 @@
 | `tchain.ts` | 報價頁精簡 T 字報價 |
 | `picker.ts` | 報價頁搜尋＋選股視窗（類股、量／值排行、法人買賣超） |
 | `sharecard.ts` | 損益分享圖卡（Canvas 1080 寬）＋預覽視窗 |
+| `stockdetail.ts` | 帳務庫存明細視窗：日 K＋買賣標記（成交價）＋成本線＋成交明細 |
 | `heatmap.ts` | 類股熱力圖 |
 
 - 價格顯示一律 `fmtP()`（依數值顯示需要的小數，#30）；漲跌顏色 `cls()`（紅漲綠跌）。

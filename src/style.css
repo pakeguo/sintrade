@@ -801,3 +801,19 @@ table.chain { width: 100%; border-collapse: collapse; }
 .qc-itm { font-style: normal; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
 .qc-itm.in { color: var(--accent); border-color: var(--accent); }
 .qc-foot { font-size: 11px; margin-top: 2px; }
+/* 帳務：庫存明細（加減碼時間軸） */
+.sd-modal { width: min(1100px, 96vw); height: min(860px, 94vh); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+.sd-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.sd-head b { font-size: 17px; }
+.sd-head .sd-per { margin-left: auto; }
+.sd-sum { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 10px 14px; }
+.sd-sum > div { display: flex; flex-direction: column; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.sd-sum span { font-size: 12px; color: var(--muted); }
+.sd-sum b { font-size: 18px; }
+.sd-chart { position: relative; flex: 0 0 300px; margin: 0 14px; }
+.sd-chart .fc-in { position: absolute; inset: 0; }
+.sd-lgd { padding: 4px 14px; font-size: 12px; }
+.sd-list { flex: 1; min-height: 0; overflow: auto; padding: 0 14px 12px; }
+.sd-list thead th { position: sticky; top: 0; background: var(--panel); }
+.sd-note { font-size: 12px; margin-top: 6px; }
+@media (max-width: 760px) { .sd-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sd-chart { flex-basis: 220px; } }
