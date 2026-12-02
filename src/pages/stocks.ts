@@ -10,6 +10,7 @@ import {
 import { account } from '../core/account';
 import { hub, keyOf } from '../core/hub';
 import { FUT_GROUPS, loadFutList, type FutItem } from '../core/futlist';
+import { mergeTicks, onResync } from '../core/ticks';
 import { bollinger, regroup, rsi, sma, toDaily, volumeProfile, vwap } from '../core/indicators';
 import { store } from '../core/store';
 import { cls, compactMq, cssVar, esc, fin, fmt, fmtP, isLive, LS, session, sign, tpeToday, pointerHeld } from '../core/util';
@@ -320,13 +321,22 @@ function loadLive() {
     if (seq !== loadSeq || !mounted) return;
     const day = setIntraday(bars);
     ticks = [];
+    tickDay = day;
     flowTicksLen = -1; dirty = true;
-    hub.be.ticksDay(ct, day).then((t) => {
-      if (seq !== loadSeq) return;
-      ticks = deriv ? t.filter((x) => inRange(Math.ceil(x.t / 60) * 60)) : t;
-      flowTicksLen = -1; dirty = true;
-    }).catch(() => undefined);
+    syncTicks();
   });
+}
+
+/** 抓整日逐筆，與載入期間收到的即時成交合併（core/ticks.ts，pitfalls #36）；斷線恢復時也呼叫 */
+let tickDay = '';
+function syncTicks() {
+  const ct = contract, seq = loadSeq, day = tickDay;
+  if (!ct || !day) return;
+  hub.be.ticksDay(ct, day).then((t) => {
+    if (seq !== loadSeq || day !== tickDay) return;
+    ticks = mergeTicks(deriv ? t.filter((x) => inRange(Math.ceil(x.t / 60) * 60)) : t, ticks);
+    flowTicksLen = -1; dirty = true;
+  }).catch(() => undefined);
 }
 
 async function loadMinutes(ct: Contract, days: number, fresh = false): Promise<Bar[]> {
@@ -554,8 +564,7 @@ function onTick(t: Tick) {
   liveBars(t);
   const b = Math.ceil(t.t / 60) * 60;
   if (deriv && !inRange(b)) return;             // 日盤模式時的夜盤成交不畫、不列入統計
-  ticks.push(t);
-  if (ticks.length > 20000) ticks.splice(0, 5000);
+  ticks.push(t);   // 不設上限：丟掉舊的逐筆會讓大單統計失真（pitfalls #36）
   if (!pxLine) return;
   let bar = dayBars[dayBars.length - 1];
   if (!bar || b > bar.t) { bar = { t: b, o: t.price, h: t.price, l: t.price, c: t.price, v: 0 }; dayBars.push(bar); }
@@ -1056,6 +1065,7 @@ export const stocksPage: Page = {
     renderGroups();
     cleanups.push(hub.on('change', () => { dirty = true; }));
     cleanups.push(hub.on('tick', onTick));
+    cleanups.push(onResync(syncTicks));   // 串流斷線期間漏收的逐筆：恢復後重抓合併
     const liveTimer = setInterval(flushLive, 1000);
     cleanups.push(() => clearInterval(liveTimer));
     cleanups.push(hub.on('index', onIndex));

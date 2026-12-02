@@ -32,7 +32,7 @@
 | `futuresList(root)` | 各月份期貨；近月＝`isLive(delivery_date)` 且最早到期。報價頁期貨頁籤與分析頁期權欄的商品清單 `core/futlist.ts`（`FUT_GROUPS`、`loadFutList()`），簡稱 `nav.FUT_NAME`；代碼判斷 `guessType`（`T5FL6` 這種含數字的 root 也算期貨） |
 | `optionRoots()`／`optionChain(root)` | 選擇權；整理好的到期清單用 `core/optchain.ts` 的 `loadTxoExpiries()`、`rowsOf()`、`synthetic()`、`computeMetrics()` |
 | `kbars(c, start, end)` | **只有 1 分 K**，以結束時間標記；K 線／技術分析一律走 `core/bars.ts` 的 `buildBars()`（1000 根、IndexedDB 快取、最多畫 `MAX_BARS`=2000，#20、#25） |
-| `ticksDay(c, date)` | 某日全部逐筆（大單統計） |
+| `ticksDay(c, date)` | 某日全部逐筆（大單統計）；與即時逐筆合併一律用 `core/ticks.ts` `mergeTicks`＋`onResync`，**不可設筆數上限**（#36） |
 | `scanner(type, true, n)` | 排行；**ascending:true 才是由大到小**；收盤後常為空 → 改用全市場快照排序 |
 | `stockList()` | 全部股票代碼（名稱用 `core/catalog.ts`） |
 | 選擇權未平倉 | `core/oi.ts` `loadOI()`／`oiOf(o)`：期交所前一交易日資料，經轉接站 `/mw/oi`；契約月週別 `monthWeekOf(o)`（月選 YYYYMM、週三 W、週五 F＋第幾週） |

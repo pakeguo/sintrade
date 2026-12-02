@@ -12,6 +12,7 @@ import {
   type IChartApi, type IPriceLine, type ISeriesApi, type UTCTimestamp,
 } from 'lightweight-charts';
 import { account } from '../core/account';
+import { mergeTicks, onResync } from '../core/ticks';
 import { catalog } from '../core/catalog';
 import { TIER, TIER_COLOR, tierOf } from '../core/flow';
 import { attachIntradayTools, INTRADAY_CROSSHAIR } from '../ui/intraday';
@@ -131,9 +132,18 @@ async function open(c: string) {
   const bars = await hub.be.kbars(ct, tpeToday(-7), tpeToday()).catch(() => [] as Bar[]);
   if (my !== seq || !mounted) return;
   const day = setIntraday(bars);
+  tickDay = day;
+  syncTicks();
+}
+
+/** 抓整日逐筆並與即時成交合併（core/ticks.ts，pitfalls #36）；斷線恢復時也呼叫 */
+let tickDay = '';
+function syncTicks() {
+  const ct = contract, my = seq, day = tickDay;
+  if (!ct || !day) return;
   hub.be.ticksDay(ct, day).then((t) => {
-    if (my !== seq) return;
-    ticks = t.filter((x) => { const b = Math.ceil(x.t / 60) * 60; return b >= rangeLo && b <= rangeHi; });
+    if (my !== seq || day !== tickDay) return;
+    ticks = mergeTicks(t.filter((x) => { const b = Math.ceil(x.t / 60) * 60; return b >= rangeLo && b <= rangeHi; }), ticks);
     flowLen = -1; dirty = true;
   }).catch(() => undefined);
 }
@@ -551,8 +561,7 @@ function onTick(t: Tick) {
   if (t.code !== code || t.simtrade) return;
   simBook.onTick(code, t.price, t.vol, isD() ? 1 : 1000);
   if (Math.ceil(t.t / 60) * 60 > rangeHi) return;   // 跑出目前時間軸（例：日盤畫面時的夜盤成交）
-  ticks.push(t);
-  if (ticks.length > 20000) ticks.splice(0, 5000);
+  ticks.push(t);   // 不設上限（pitfalls #36）
   const b = Math.ceil(t.t / 60) * 60;
   let bar = dayBars[dayBars.length - 1];
   if (!bar || b > bar.t) { bar = { t: b, o: t.price, h: t.price, l: t.price, c: t.price, v: 0 }; dayBars.push(bar); }
@@ -780,6 +789,7 @@ export const tradePage: Page = {
     account.use(OWNER);
     cleanups.push(hub.on('change', () => { dirty = true; }));
     cleanups.push(hub.on('tick', onTick));
+    cleanups.push(onResync(syncTicks));
     cleanups.push(account.on(() => { dirty = true; }));
     cleanups.push(simBook.on(() => { dirty = true; }));
     const onHash = () => { const c = codeFromHash(); if (location.hash.startsWith('#/trade') && c) open(c); };
