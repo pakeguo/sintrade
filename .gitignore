@@ -6,3 +6,4 @@ mywatch-store.json.tmp
 mywatch-exright.json
 # 測試截圖（tests/ui/*.cjs 產生）
 /*.png
+mywatch-store-backups

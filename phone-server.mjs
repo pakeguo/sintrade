@@ -8,7 +8,7 @@
 //
 // 用法：在專案資料夾執行  npm run phone
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -40,6 +40,29 @@ if (!existsSync(INDEX)) {
 }
 
 const STORE = join(ROOT, 'mywatch-store.json');
+// 關注清單備份：每次被改寫前把舊檔存一份（內容不同才存），最多 100 份（pitfalls #37）
+const BAK_DIR = join(ROOT, 'mywatch-store-backups');
+function backupStore(next) {
+  try {
+    if (!existsSync(STORE)) return;
+    const prev = readFileSync(STORE, 'utf8');
+    const groups = (s) => JSON.stringify(JSON.parse(s).groups ?? null);
+    if (groups(prev) === groups(next) || groups(prev) === 'null') return;
+    mkdirSync(BAK_DIR, { recursive: true });
+    const ts = new Date(Date.now() + 8 * 3600_000).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    writeFileSync(join(BAK_DIR, `${ts}.json`), prev);
+    const files = readdirSync(BAK_DIR).filter((f) => /^\d{8}-\d{6}\.json$/.test(f)).sort();
+    for (const f of files.slice(0, Math.max(0, files.length - 100))) rmSync(join(BAK_DIR, f));
+  } catch (e) { console.log('備份關注清單失敗：' + e.message); }
+}
+function listBackups() {
+  if (!existsSync(BAK_DIR)) return [];
+  return readdirSync(BAK_DIR).filter((f) => /^\d{8}-\d{6}\.json$/.test(f)).sort().reverse().map((f) => {
+    const [d, t] = f.slice(0, 15).split('-');
+    const at = Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +t.slice(0, 2), +t.slice(2, 4), +t.slice(4, 6)) - 8 * 3600_000;
+    try { return { at, groups: JSON.parse(readFileSync(join(BAK_DIR, f), 'utf8')).groups ?? [] }; } catch { return null; }
+  }).filter(Boolean);
+}
 const isLocal = (ip) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 
 const TOKEN = createHash('sha256').update('mywatch-phone:' + PASSWORD).digest('hex');
@@ -256,6 +279,10 @@ const server = http.createServer((req, res) => {
 
   // 設定同步：GET 讀取、PUT 整份覆寫（JSON，上限 512KB）
   // 從 127.0.0.1:8080/apps/mywatch/ 開啟的頁面也能同步（跨站，只允許本機來源）
+  if (path === '/mw/store/backups') {
+    const cors = localOrigin(req.headers.origin) ? { 'Access-Control-Allow-Origin': req.headers.origin, Vary: 'Origin' } : {};
+    return send(res, 200, JSON.stringify(listBackups()), 'application/json', cors);
+  }
   if (path === '/mw/store') {
     const cors = localOrigin(req.headers.origin) ? { 'Access-Control-Allow-Origin': req.headers.origin, Vary: 'Origin' } : {};
     if (req.method === 'OPTIONS') {
@@ -270,6 +297,7 @@ const server = http.createServer((req, res) => {
       req.on('end', () => {
         try {
           JSON.parse(body);
+          backupStore(body);
           writeFileSync(STORE + '.tmp', body);
           renameSync(STORE + '.tmp', STORE);
           send(res, 200, '{"ok":true}', 'application/json', cors);

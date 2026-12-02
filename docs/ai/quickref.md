@@ -86,7 +86,7 @@
 
 ## 6. localStorage 鍵（前綴 `mw.`）
 
-`page` 目前頁｜`names` 股票名稱快取｜`store` 自選群組（轉接站同步）｜`stkCode stkMode stkUnit stkTog stkGroup stkExpOpen stkFutClosed` 分析頁｜`taCfg` 技術指標｜`tdCode tdCond tdFCond tdTif` 下單頁｜`simOrders` 模擬委託｜`fopFee` 期權手續費｜`acctF acctFLock` 期權帳務快取／鎖｜`expiryRoot range` 期權頁｜`pcExpiry pcRange pdTab pkTab pkCat` 報價頁｜`sectorsClose sectorWeights weights` 熱力圖｜`catalog` 股票目錄（7 天）。IndexedDB `mw-bars`：K 棒歷史。
+`page` 目前頁｜`names` 股票名稱快取｜`store` 自選群組（轉接站同步，`core/store.ts` 三方合併）｜`storeBase` 上次同步版本｜`storeBak` 清單備份（30 份）｜`stkCode stkMode stkUnit stkTog stkGroup stkExpOpen stkFutClosed` 分析頁｜`taCfg` 技術指標｜`tdCode tdCond tdFCond tdTif` 下單頁｜`simOrders` 模擬委託｜`fopFee` 期權手續費｜`acctF acctFLock` 期權帳務快取／鎖｜`expiryRoot range` 期權頁｜`pcExpiry pcRange pdTab pkTab pkCat` 報價頁｜`sectorsClose sectorWeights weights` 熱力圖｜`catalog` 股票目錄（7 天）。IndexedDB `mw-bars`：K 棒歷史。
 緊急重設：網址加 `?reset=1`（清分析／下單頁狀態與 K 棒快取，#25）。
 
 ## 7. 測試與預覽

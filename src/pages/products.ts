@@ -6,6 +6,7 @@ import { account } from '../core/account';
 import { hub, keyOf } from '../core/hub';
 import { derivName, FUT_NAME, guessType, known, openTA } from '../core/nav';
 import { FUT_GROUPS, loadFutList } from '../core/futlist';
+import { openRestore } from '../ui/restore';
 import { type Expiry, fair, loadTxoExpiries, rowsOf, synthetic } from '../core/optchain';
 import { loadOI, oiDate, oiError, oiOf } from '../core/oi';
 import { pruneExpired } from '../core/watchprune';
@@ -130,10 +131,11 @@ function renderTabs() {
     '<button class="pd-tab add" data-act="add" title="新增自訂頁籤">＋</button>';
   const custom = groups.find((g) => g.id === tab);
   document.getElementById('pd-tools')!.innerHTML = custom
-    ? `<button data-act="ren">改名</button><button data-act="del">刪除頁籤</button>
+    ? `<button data-act="ren">改名</button><button data-act="del">刪除頁籤</button><button data-act="restore" title="從自動備份還原關注清單">↺ 還原清單</button>
        <span class="muted">拖曳小卡可排序・滑到小卡右上角 × 可移除</span>`
-    : tab === 'fut' ? '<span class="muted">結算後自動換月・轉倉價差＝次月 − 近月・連點兩下看走勢</span>'
-      : `<span class="muted">${account.state.ready && !account.state.sAccount ? 'API Key 尚未綁定證券帳戶' : '證券庫存自動帶入'}</span>`;
+    : (tab === 'fut' ? '<span class="muted">結算後自動換月・轉倉價差＝次月 − 近月・連點兩下看走勢</span>'
+      : `<span class="muted">${account.state.ready && !account.state.sAccount ? 'API Key 尚未綁定證券帳戶' : '證券庫存自動帶入'}</span>`)
+      + '<button data-act="restore" class="pd-restore" title="從自動備份還原關注清單">↺ 還原清單</button>';
 }
 
 /** 選擇權小卡：價格、漲跌、量、未平倉（前一交易日）、IV、Delta、買賣價、剩餘天數 */
@@ -265,6 +267,7 @@ function bind(el: HTMLElement) {
   });
   el.querySelector('#pd-tools')!.addEventListener('click', (ev) => {
     const act = (ev.target as HTMLElement).dataset.act;
+    if (act === 'restore') { openRestore(); return; }
     const g = store.data.groups.find((x) => x.id === tab);
     if (!g) return;
     if (act === 'ren') { const n = prompt('頁籤新名稱', g.name)?.trim(); if (n) store.update(() => { g.name = n; }); }

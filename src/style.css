@@ -825,3 +825,14 @@ table.chain { width: 100%; border-collapse: collapse; }
 .stk-fsec { cursor: pointer; user-select: none; }
 .stk-fsec:hover { color: var(--text); }
 .lgd [hidden] { display: none !important; }
+/* 關注清單還原視窗 */
+.rs-modal { width: min(720px, 94vw); max-height: 86vh; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+.rs-list { overflow: auto; padding: 8px 14px 14px; }
+.rs-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rs-row > div { min-width: 0; }
+.rs-sum { font-size: 13px; margin-top: 2px; }
+.rs-row details { font-size: 12px; margin-top: 4px; }
+.rs-row button { flex: none; border-color: var(--accent); color: var(--accent); }
+.rs-paste { padding: 8px 14px 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.rs-paste textarea { display: block; width: 100%; height: 80px; margin: 6px 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: 12px monospace; }
+.pd-restore { margin-left: auto; }
