@@ -7,3 +7,7 @@ mywatch-exright.json
 # 測試截圖（tests/ui/*.cjs 產生）
 /*.png
 mywatch-store-backups
+
+# 策略研究下載的公開資料
+research/data
+research/.venv

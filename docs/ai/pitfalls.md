@@ -366,3 +366,9 @@ DEMO 預設有期權部位，所以測試沒觸發。
 
 - 根因：`main { flex: 1; min-height: 0 }` 在單欄時把高度鎖在一個畫面內。
 - 解法：`max-width: 1000px` 時 `main { flex: none }`、改為整頁捲動。
+
+## 38. Python 抓證交所網站 SSL 失敗（模擬交易研究，research/）
+
+- 現象：`CERTIFICATE_VERIFY_FAILED: Missing Subject Key Identifier`（curl 正常）。根因：新版 Python 預設開 `VERIFY_X509_STRICT`，證交所憑證缺 SKI。
+- 解法：`ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT`（仍驗證憑證鏈），見 `research/fetch_twse.py`。
+- 回測時的價格斷層：0050 於 2025-06 一拆四、00631L 於 2026-03-31 一拆二十三，未還原價格會被當成 −75%／−96% 暴跌；分割前有停牌數天，停牌日不可用進場價估值。用「開盤相對前收跳動 >30% 視為股本變動、調整股數」處理（`research/sim.py`、`core.py`）。
