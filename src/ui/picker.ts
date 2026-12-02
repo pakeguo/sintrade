@@ -67,7 +67,7 @@ export class Picker {
     });
     host.querySelector('#pk-open')!.addEventListener('click', () => this.openModal());
     host.querySelector('#pk-target')!.addEventListener('change', (e) => { this.target = (e.target as HTMLSelectElement).value; LS.set('pkTarget', this.target); this.renderModal(); });
-    this.offs.push(catalog.on(() => this.renderStatus()), store.on(() => { this.renderTargets(); this.renderModal(); }));
+    this.offs.push(catalog.on(() => this.renderStatus()), store.on(() => { this.renderTargets(); this.renderModal(); this.renderStatus(); }));
     this.renderStatus();
   }
 

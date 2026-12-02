@@ -51,6 +51,8 @@ const ALLOW = [
   ['GET', /^\/api\/v1\/data\/contracts(\/[^/?]+)*$/],
   ['POST', /^\/api\/v1\/data\/(snapshots|kbars|ticks|scanner)$/],
   ['POST', /^\/api\/v1\/stream\/(subscribe|unsubscribe)$/],
+  // 權值股／類股的加值行情串流（總覽熱力圖、類股；只是行情，不涉及下單）
+  ['POST', /^\/api\/v1\/stream\/(subscribe|unsubscribe)\/index_components$/],
   ['GET', /^\/api\/v1\/stream\/data$/],
   // 帳務（唯讀查詢；使用者決定手機也能完整看帳務，見 docs/ai/requirements.md 第 1 輪）
   ['GET', /^\/api\/v1\/auth\/accounts$/],
@@ -253,9 +255,14 @@ const server = http.createServer((req, res) => {
   }
 
   // 設定同步：GET 讀取、PUT 整份覆寫（JSON，上限 512KB）
+  // 從 127.0.0.1:8080/apps/mywatch/ 開啟的頁面也能同步（跨站，只允許本機來源）
   if (path === '/mw/store') {
+    const cors = localOrigin(req.headers.origin) ? { 'Access-Control-Allow-Origin': req.headers.origin, Vary: 'Origin' } : {};
+    if (req.method === 'OPTIONS') {
+      return send(res, 204, '', 'text/plain', { ...cors, 'Access-Control-Allow-Methods': 'GET, PUT', 'Access-Control-Allow-Headers': 'Content-Type' });
+    }
     if (req.method === 'GET') {
-      return send(res, 200, existsSync(STORE) ? readFileSync(STORE) : '{}', 'application/json');
+      return send(res, 200, existsSync(STORE) ? readFileSync(STORE) : '{}', 'application/json', cors);
     }
     if (req.method === 'PUT') {
       let body = '';
@@ -265,8 +272,8 @@ const server = http.createServer((req, res) => {
           JSON.parse(body);
           writeFileSync(STORE + '.tmp', body);
           renameSync(STORE + '.tmp', STORE);
-          send(res, 200, '{"ok":true}', 'application/json');
-        } catch { send(res, 400, '{"message":"bad json"}', 'application/json'); }
+          send(res, 200, '{"ok":true}', 'application/json', cors);
+        } catch { send(res, 400, '{"message":"bad json"}', 'application/json', cors); }
       });
       return;
     }

@@ -26,6 +26,7 @@ export function initDiag() {
   document.addEventListener('pointerdown', (e) => {
     const el = e.target as HTMLElement;
     if (!el?.getBoundingClientRect || el === document.body || el === document.documentElement) return;
+    if (el.classList?.contains('pk-modal-bg')) return;   // 點視窗外的半透明背景＝關閉視窗，正常操作
     const r = el.getBoundingClientRect();
     const tag = `${el.tagName.toLowerCase()}.${String(el.className).replace(/\s+/g, '.')}${el.id ? '#' + el.id : ''}`;
     const big = r.width * r.height > innerWidth * innerHeight * 0.4;
