@@ -367,10 +367,10 @@ export class DemoBackend implements Backend {
     if (path === 'position_detail' && type === 'S') {
       // 與實盤相同：一次只回傳 detail_id 那一筆庫存的明細；沒帶 detail_id 只回第 0 筆（pitfalls #39）
       const d = tpeNow().toISOString().slice(0, 8) + '03';
-      const all = [{ date: d, code: '2330', quantity: 2, price: 1380, last_price: 1450, direction: 'Buy', fee: 3933, pnl: 0 },
-        { date: '2026-01-15', code: '2884', quantity: 4, price: 32, last_price: 30.2, direction: 'Buy', fee: 182, pnl: 0 },
-        { date: '2026-06-10', code: '2884', quantity: 3, price: 31.2, last_price: 30.2, direction: 'Buy', fee: 133, pnl: 0 },
-        { date: '2026-09-22', code: '2884', quantity: 3, price: 31.1, last_price: 30.2, direction: 'Buy', fee: 133, pnl: 0 }];
+      const all = [{ date: d, code: '2330', quantity: 2, price: 1380, last_price: 1450, direction: 'Buy', fee: 3933, pnl: 0, ex_dividends: 0 },
+        { date: '2026-01-15', code: '2884', quantity: 4, price: 32, last_price: 30.2, direction: 'Buy', fee: 182, pnl: 0, ex_dividends: 4800 },
+        { date: '2026-06-10', code: '2884', quantity: 3, price: 31.2, last_price: 30.2, direction: 'Buy', fee: 133, pnl: 0, ex_dividends: 3600 },
+        { date: '2026-09-22', code: '2884', quantity: 3, price: 31.1, last_price: 30.2, direction: 'Buy', fee: 133, pnl: 0, ex_dividends: 0 }];
       const want = ['2330', '2884'][Number(body.detail_id ?? 0)];
       return all.filter((r) => r.code === want) as T;
     }

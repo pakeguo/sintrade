@@ -33,6 +33,27 @@ export async function openLots(a: Account, codes?: string[]): Promise<Record<str
   return out.flat();
 }
 
+/** 庫存明細每一筆的配息（永豐 position_detail 的 ex_dividends，元）；沒有這個欄位時回傳 NaN */
+export const lotDividend = (r: Record<string, unknown>) => {
+  const v = r.ex_dividends ?? r.exDividends ?? r.ex_dividend;
+  return v == null || v === '' ? NaN : num(v);
+};
+
+/** 各股累計領息（只含還在庫存的部分；賣掉的那幾張的配息永豐明細不再列出）。10 分鐘快取 */
+let divCache: { at: number; map: Map<string, number> } | null = null;
+export async function dividendsByCode(a: Account, force = false): Promise<Map<string, number>> {
+  if (!force && divCache && Date.now() - divCache.at < 10 * 60_000) return divCache.map;
+  const map = new Map<string, number>();
+  for (const r of await openLots(a)) {
+    const v = lotDividend(r), c = String(r.code);
+    if (!fin(v)) { if (!map.has(c)) map.set(c, NaN); continue; }
+    map.set(c, (fin(map.get(c) ?? NaN) ? map.get(c)! : 0) + v);
+  }
+  divCache = { at: Date.now(), map };
+  return map;
+}
+const fin = (n: number) => Number.isFinite(n);
+
 export const FEE = { rate: 0.001425, tier: 1_000_000, d1: 0.2, d2: 0.22 };
 
 export interface Trade { date: string; code: string; side: 'B' | 'S'; qty: number; price: number; amount: number; fee: number }

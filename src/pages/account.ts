@@ -10,7 +10,7 @@ const fqTime = (t: number) => new Date(t + 8 * 3600_000).toISOString().slice(5, 
 import { hub, keyOf } from '../core/hub';
 import { type Expiry, fair, rowsOf, synthetic } from '../core/optchain';
 import { cls, esc, fin, fmt, fmtP, sign, tpeNow, tpeToday, pointerHeld } from '../core/util';
-import { FEE, monthFees } from '../core/fees';
+import { dividendsByCode, FEE, monthFees } from '../core/fees';
 import { openShareModal, renderShareCard } from '../ui/sharecard';
 import { openStockDetail } from '../ui/stockdetail';
 import type { Page } from './page';
@@ -221,6 +221,15 @@ function renderPayoff(pcs: PosCalc[]) {
 }
 
 // ───────── 證券庫存 ─────────
+let divs = new Map<string, number>();   // 各股累計領息（fees.dividendsByCode）
+let divBusy = false;
+async function loadDivs() {
+  const a = account.state.sAccount;
+  if (!a || divBusy) return;
+  divBusy = true;
+  try { divs = await dividendsByCode(a); } catch { /* 保留舊值 */ } finally { divBusy = false; }
+  dirty = true;
+}
 function renderStkPos() {
   const el = document.getElementById('ac-spos')!;
   const s = account.state;
@@ -237,7 +246,8 @@ function renderStkPos() {
   el.innerHTML = `<div class="ct">證券庫存<span class="ct-r">${rows.length} 檔　市值 <b>${fmt(totalMv)}</b></span></div>
     ${!s.sAccount && s.ready ? '<div class="note">API Key 尚未綁定證券帳戶</div>' : rows.length ? `<div class="tbl-wrap"><table class="grid"><thead><tr>
       <th>股票</th><th class="r">張數</th><th class="r">成本</th><th class="r">現價</th><th class="r">今日漲跌</th><th class="r">今日損益</th>
-      <th class="r">市值</th><th>佔比</th><th class="r">未實現損益<span class="tip" title="永豐帳務 API 回報的損益（約 15 秒更新一次）">?</span></th><th class="r">報酬率</th></tr></thead><tbody>
+      <th class="r">市值</th><th>佔比</th><th class="r">未實現損益<span class="tip" title="永豐帳務 API 回報的損益（約 15 秒更新一次）">?</span></th><th class="r">報酬率</th>
+      <th class="r">累計領息<span class="tip" title="永豐庫存明細每一筆的配息（ex_dividends）合計；只含目前還在庫存的部分。點個股可看每一筆">?</span></th></tr></thead><tbody>
       ${rows.sort((a, b) => b.mv - a.mv).map((r) => `<tr data-code="${esc(r.p.code)}" class="link">
         <td><b>${esc(account.nameOf(r.p.code))}</b> <small class="muted">${esc(r.p.code)}</small></td>
         <td class="r">${r.p.quantity}${r.p.direction === 'Sell' ? '<small class="muted"> 券</small>' : ''}</td>
@@ -248,7 +258,8 @@ function renderStkPos() {
         <td class="r">${fmt(r.mv)}</td>
         <td class="share"><div class="sbar"><i style="width:${totalMv ? (r.mv / totalMv) * 100 : 0}%"></i></div><small>${totalMv ? ((r.mv / totalMv) * 100).toFixed(1) + '%' : ''}</small></td>
         <td class="r b ${cls(r.pnl)}">${money(r.pnl)}</td>
-        <td class="r ${cls(r.ret)}">${fin(r.ret) ? sign(r.ret, 2) + '%' : '—'}</td></tr>`).join('')}
+        <td class="r ${cls(r.ret)}">${fin(r.ret) ? sign(r.ret, 2) + '%' : '—'}</td>
+        <td class="r ac-div">${divs.has(r.p.code) && fin(divs.get(r.p.code)!) ? fmt(divs.get(r.p.code)!) : '—'}</td></tr>`).join('')}
     </tbody></table></div>` : `<div class="muted">${s.errors.stkPos ? '查詢失敗：' + esc(s.errors.stkPos) : s.ready ? '目前沒有庫存' : '查詢中…'}</div>`}`;
 }
 
@@ -432,6 +443,11 @@ export const accountPage: Page = {
     loadFee();
     const ft = setInterval(loadFee, 5 * 60_000);
     cleanups.push(() => clearInterval(ft));
+    // 累計領息：帳務就緒後查一次，之後每 10 分鐘（只查證券帳戶的庫存明細）
+    loadDivs();
+    cleanups.push(account.on(() => { if (!divs.size && account.state.stkPos.length) loadDivs(); }));
+    const dt = setInterval(loadDivs, 10 * 60_000);
+    cleanups.push(() => clearInterval(dt));
     frame();
   },
   unmount() {

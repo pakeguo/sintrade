@@ -8,7 +8,7 @@ import {
   type IChartApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import { account, type Position } from '../core/account';
-import { openLots } from '../core/fees';
+import { lotDividend, openLots } from '../core/fees';
 import { buildBars } from '../core/bars';
 import { catalog } from '../core/catalog';
 import { hub } from '../core/hub';
@@ -18,7 +18,7 @@ import { cls, cssVar, esc, fin, fmt, fmtP, normDate, sign, tpeToday } from '../c
 import type { Account, Contract } from '../types';
 import { zhTimeOptions } from './chartfmt';
 
-interface Ev { date: string; side: 'B' | 'S'; qty: number; price: number; pnl?: number; open?: boolean }
+interface Ev { date: string; side: 'B' | 'S'; qty: number; price: number; pnl?: number; open?: boolean; div?: number }
 
 const num = (x: unknown) => Number(String(x ?? '').replace(/,/g, '')) || 0;
 const body = (a: Account, extra: Record<string, unknown> = {}) =>
@@ -52,7 +52,7 @@ async function loadEvents(code: string, begin: string, held: Position[]): Promis
   for (const l of mine) {
     const d = normDate(l.date);
     if (String(l.direction ?? 'Buy') !== 'Buy') continue;
-    ev.push({ date: d, side: 'B', qty: num(l.quantity), price: num(l.price), open: true });
+    ev.push({ date: d, side: 'B', qty: num(l.quantity), price: num(l.price), open: true, div: lotDividend(l) });
   }
   for (const s of mySells) {
     ev.push({ date: normDate(s.date), side: 'S', qty: num(s.quantity) * unit, price: num(s.price), pnl: num(s.pnl) });
@@ -115,21 +115,28 @@ async function load(code: string, held: Position[], per: string) {
     const realized = ev.filter((e) => e.side === 'S').reduce((s, e) => s + (e.pnl ?? 0), 0);
     const bought = ev.filter((e) => e.side === 'B').reduce((s, e) => s + e.qty, 0);
     const sold = ev.filter((e) => e.side === 'S').reduce((s, e) => s + e.qty, 0);
+    // 累計領息：還在庫存的每一筆買進的配息（永豐 ex_dividends）合計；全部沒有這個欄位時顯示 —
+    const lotDivs = ev.filter((e) => e.side === 'B' && fin(e.div ?? NaN)).map((e) => e.div!);
+    const divSum = lotDivs.length ? lotDivs.reduce((a, b) => a + b, 0) : NaN;
+    const cost = shares * avg;
     const kv = (k: string, v: string, c = '', sub = '') => `<div><span>${k}</span><b class="${c}">${v}</b>${sub ? `<small class="muted">${sub}</small>` : ''}</div>`;
     document.getElementById('sd-sum')!.innerHTML =
       kv('持有股數', fmt(shares), '', `${fmt(shares / 1000, 3).replace(/\.?0+$/, '')} 張`) +
       kv('成本均價', fmtP(avg)) +
       kv('未實現損益', fin(unreal) ? sign(unreal, 0) : '—', cls(unreal), '永豐帳務 API') +
       kv('期間已實現', sign(realized, 0), cls(realized), `賣出 ${fmt(sold)} 股`) +
-      kv('期間買進（仍在庫存）', fmt(bought), '', '股');
+      kv('期間買進（仍在庫存）', fmt(bought), '', '股') +
+      kv('累計領息', fin(divSum) ? fmt(divSum) : '—', fin(divSum) && divSum > 0 ? 'up' : '',
+        fin(divSum) ? (cost ? `含息報酬 ${sign(((unreal + divSum) / cost) * 100, 2)}%` : '') : '永豐明細沒有配息欄位');
     drawChart(built.bars.filter((b) => b.t >= dayStart(begin) - 20 * 86400), ev, avg);
-    list.innerHTML = ev.length ? `<table class="grid sd-t"><thead><tr><th>日期</th><th>動作</th><th class="r">股數</th><th class="r">價格</th><th class="r">金額</th><th class="r">已實現損益</th></tr></thead><tbody>
+    list.innerHTML = ev.length ? `<table class="grid sd-t"><thead><tr><th>日期</th><th>動作</th><th class="r">股數</th><th class="r">價格</th><th class="r">金額</th><th class="r">領息</th><th class="r">已實現損益</th></tr></thead><tbody>
       ${[...ev].reverse().map((e) => `<tr><td>${e.date.replace(/-/g, '/')}</td>
         <td class="${e.side === 'B' ? 'up' : 'down'}">${e.side === 'B' ? '▲ 買進（加碼）' : '▼ 賣出（減碼）'}</td>
         <td class="r">${fmt(e.qty)}</td><td class="r">${e.price ? fmtP(e.price) : '—'}</td><td class="r">${e.price ? fmt(Math.round(e.price * e.qty)) : '—'}</td>
+        <td class="r ${(e.div ?? 0) > 0 ? 'up' : 'muted'}">${e.side === 'B' && fin(e.div ?? NaN) ? fmt(e.div!) : ''}</td>
         <td class="r b ${e.side === 'S' ? cls(e.pnl ?? 0) : ''}">${e.side === 'S' ? sign(e.pnl ?? 0, 0) : ''}</td></tr>`).join('')}
       </tbody></table>
-      <div class="muted sd-note">買進只列出目前還在庫存的部分；已全部賣出的買進不在永豐庫存明細中，請看對應的賣出損益。</div>`
+      <div class="muted sd-note">買進只列出目前還在庫存的部分；已全部賣出的買進不在永豐庫存明細中，請看對應的賣出損益。領息＝永豐庫存明細每一筆的配息（ex_dividends），賣掉的部分不再列出。</div>`
       : '<div class="muted">這段期間沒有成交紀錄</div>';
   } catch (e) {
     if (my === seq) list.innerHTML = `<div class="note">查詢失敗：${esc(String((e as Error)?.message ?? e))}</div>`;
