@@ -16,7 +16,7 @@ import type { Account } from '../types';
 
 /**
  * 還在庫存的買進明細（position_detail）。**shioaji 的庫存明細要帶 detail_id＝庫存（position_unit）那筆的 id**，
- * 一次只回傳一檔；不帶時伺服器只回預設那一檔（pitfalls #38）。回傳的數量一律換成「股」：
+ * 一次只回傳一檔；不帶時伺服器只回預設那一檔（pitfalls #39）。回傳的數量一律換成「股」：
  * 單位要求 Share，若回傳仍是張（明細合計＝該筆庫存張數）就 ×1000。
  */
 export async function openLots(a: Account, codes?: string[]): Promise<Record<string, unknown>[]> {

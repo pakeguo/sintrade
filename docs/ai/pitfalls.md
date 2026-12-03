@@ -353,7 +353,7 @@ DEMO 預設有期權部位，所以測試沒觸發。
   4. `5-找回關注清單.bat`（`tools/find-watchlist.ps1`）：在 Chrome／Edge 的 localStorage leveldb 檔裡搜尋舊版 `{"groups":…}`（被覆寫前的版本常還留在 .log 檔裡；已用 Chromium 實測可找回）。
 - **教訓**：使用者資料的同步**絕不能整份覆蓋**，一定要合併＋先備份；改同步邏輯要測「兩邊都有不同清單」的情境。
 
-## 38. 庫存明細（成交明細）是空的：position_detail 要帶 detail_id
+## 39. 庫存明細（成交明細）是空的：position_detail 要帶 detail_id
 
 - **現象**：帳務頁點庫存個股（例：00878，持有 2 張），庫存明細視窗顯示「這段期間沒有成交紀錄」。
 - **根因**：shioaji 的 `/portfolio/position_detail`（`list_position_detail`）**一次只回傳一筆庫存的明細，要帶 `detail_id`＝`position_unit` 那筆庫存的 `id`**；沒帶時只回預設那一筆。程式沒帶 → 只有一檔有資料，其他庫存都空。手續費折讓的「還在庫存的買進」也因此少算（同一個查詢）。
