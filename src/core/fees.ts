@@ -10,9 +10,28 @@
 // 成交資料來源（shioaji 沒有「當月成交明細」的帳務查詢，用三種唯讀查詢拼出來）：
 //   賣出＝profit_loss（期間內每筆賣出）；買進＝profit_loss_detail（已賣掉的買進明細）＋ position_detail（還在庫存的買進）
 import { hub } from './hub';
-import { account } from './account';
+import { account, type Position } from './account';
 import { normDate, tpeToday } from './util';
 import type { Account } from '../types';
+
+/**
+ * 還在庫存的買進明細（position_detail）。**shioaji 的庫存明細要帶 detail_id＝庫存（position_unit）那筆的 id**，
+ * 一次只回傳一檔；不帶時伺服器只回預設那一檔（pitfalls #38）。回傳的數量一律換成「股」：
+ * 單位要求 Share，若回傳仍是張（明細合計＝該筆庫存張數）就 ×1000。
+ */
+export async function openLots(a: Account, codes?: string[]): Promise<Record<string, unknown>[]> {
+  const pos = account.state.stkPos.filter((p) => !codes || codes.includes(p.code)) as (Position & { id?: number })[];
+  const out = await Promise.all(pos.map(async (p, i) => {
+    const id = p.id ?? i;
+    const rows = await hub.be.portfolio<Record<string, unknown>[]>('position_detail', body(a, { detail_id: id, unit: 'Share' }))
+      .catch(() => [] as Record<string, unknown>[]);
+    const mine = (rows ?? []).filter((r) => r.code == null || String(r.code) === p.code);
+    const sum = mine.reduce((s, r) => s + num(r.quantity), 0);
+    const k = sum > 0 && Math.abs(sum - p.quantity) < 1e-6 && sum < 1000 ? 1000 : 1;
+    return mine.map((r) => ({ ...r, code: p.code, quantity: num(r.quantity) * k }));
+  }));
+  return out.flat();
+}
 
 export const FEE = { rate: 0.001425, tier: 1_000_000, d1: 0.2, d2: 0.22 };
 
@@ -60,7 +79,7 @@ export async function monthFees(month: string): Promise<FeeResult> {
 
   const [sells, open] = await Promise.all([
     hub.be.portfolio<Record<string, unknown>[]>('profit_loss', body(a, { begin_date: begin, end_date: end, unit: 'Share' })),
-    hub.be.portfolio<Record<string, unknown>[]>('position_detail', body(a, { unit: 'Share' })).catch(() => [] as Record<string, unknown>[]),
+    openLots(a).catch(() => [] as Record<string, unknown>[]),   // 已換成股
   ]);
   const trades: Trade[] = [];
   let unit = 1; // 回傳的數量若是「張」，以買進明細的成本反推換算倍數
@@ -85,7 +104,7 @@ export async function monthFees(month: string): Promise<FeeResult> {
   for (const p of open ?? []) {
     const d = day(p.date);
     if (!inMonth(d) || String(p.direction ?? 'Buy') !== 'Buy') continue;
-    const qty = num(p.quantity) * unit, price = num(p.price), amount = Math.round(price * qty);
+    const qty = num(p.quantity), price = num(p.price), amount = Math.round(price * qty);
     trades.push({ date: d, code: String(p.code ?? ''), side: 'B', qty, price, amount, fee: num(p.fee) || feeOf(amount) });
   }
   trades.sort((x, y) => x.date.localeCompare(y.date));

@@ -8,6 +8,7 @@ import {
   type IChartApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import { account, type Position } from '../core/account';
+import { openLots } from '../core/fees';
 import { buildBars } from '../core/bars';
 import { catalog } from '../core/catalog';
 import { hub } from '../core/hub';
@@ -31,23 +32,29 @@ let seq = 0;
 async function loadEvents(code: string, begin: string, held: Position[]): Promise<Ev[]> {
   const a = account.state.sAccount;
   if (!a) throw new Error('沒有證券帳戶（API Key 需綁定證券帳戶）');
-  const [lots, sells] = await Promise.all([
-    hub.be.portfolio<Record<string, unknown>[]>('position_detail', body(a, { unit: 'Share' })).catch(() => [] as Record<string, unknown>[]),
+  const [mine, sells] = await Promise.all([
+    openLots(a, [code]).catch(() => [] as Record<string, unknown>[]),   // 每筆庫存各查一次（detail_id），數量已換成股
     hub.be.portfolio<Record<string, unknown>[]>('profit_loss', body(a, { begin_date: begin, end_date: tpeToday(), unit: 'Share' })),
   ]);
-  const mine = (lots ?? []).filter((l) => String(l.code ?? '') === code);
-  // 單位：要求「股」；若回傳仍是「張」（庫存明細合計 ≈ 庫存張數），全部 ×1000
-  const lotSum = mine.reduce((s, l) => s + num(l.quantity), 0);
-  const heldLots = held.reduce((s, p) => s + p.quantity, 0);
-  const unit = lotSum > 0 && Math.abs(lotSum - heldLots) < 1e-6 && lotSum < 1000 ? 1000 : 1;
+  void held;
+  // 賣出的單位：要求「股」；若回傳仍是「張」，買進明細的成本會遠大於 價格×數量 → ×1000（同 fees.ts 的判斷）
+  const mySells = (sells ?? []).filter((x) => String(x.code ?? '') === code);
+  let unit = 1;
+  if (mySells.length) {
+    const legs = await hub.be.portfolio<Record<string, unknown>[]>('profit_loss_detail', body(a, { detail_id: mySells[0].id, unit: 'Share' }))
+      .catch(() => [] as Record<string, unknown>[]);
+    for (const l of legs ?? []) {
+      const px = num(l.price), q = num(l.quantity), cost = num(l.cost);
+      if (px > 0 && q > 0 && cost > px * q * 100) { unit = 1000; break; }
+    }
+  }
   const ev: Ev[] = [];
   for (const l of mine) {
     const d = normDate(l.date);
     if (String(l.direction ?? 'Buy') !== 'Buy') continue;
-    ev.push({ date: d, side: 'B', qty: num(l.quantity) * unit, price: num(l.price), open: true });
+    ev.push({ date: d, side: 'B', qty: num(l.quantity), price: num(l.price), open: true });
   }
-  for (const s of sells ?? []) {
-    if (String(s.code ?? '') !== code) continue;
+  for (const s of mySells) {
     ev.push({ date: normDate(s.date), side: 'S', qty: num(s.quantity) * unit, price: num(s.price), pnl: num(s.pnl) });
   }
   return ev.sort((x, y) => x.date.localeCompare(y.date));
